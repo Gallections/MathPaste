@@ -10,16 +10,23 @@ const here = dirname(fileURLToPath(import.meta.url));
 const dist = resolve(here, '..', 'dist');
 const cases = JSON.parse(readFileSync(join(here, 'live-cases.json'), 'utf8'));
 
+class NoServiceWorker extends Error {}
+
 async function launch(userDataDir, headless) {
   const args = [`--disable-extensions-except=${dist}`, `--load-extension=${dist}`];
   const context = await chromium.launchPersistentContext(userDataDir, {
     ...(headless ? { channel: 'chromium' } : { headless: false }),
     args,
   });
-  const sw =
-    context.serviceWorkers()[0] ??
-    (await context.waitForEvent('serviceworker', { timeout: 15000 }));
-  return { context, sw };
+  try {
+    const sw =
+      context.serviceWorkers()[0] ??
+      (await context.waitForEvent('serviceworker', { timeout: 15000 }));
+    return { context, sw };
+  } catch (e) {
+    await context.close();
+    throw new NoServiceWorker(e.message);
+  }
 }
 
 // Runs in the page's main world; dispatches a copy event on the selection.
@@ -39,14 +46,22 @@ function copyInPage(selector) {
   return { text: clipboardData.getData('text/plain') };
 }
 
-const userDataDir = mkdtempSync(join(tmpdir(), 'mathpaste-live-'));
-let session;
+const dirs = [];
+const newProfile = () => {
+  const d = mkdtempSync(join(tmpdir(), 'mathpaste-live-'));
+  dirs.push(d);
+  return d;
+};
+
 try {
+  if (cases.length === 0) throw new Error('no cases in live-cases.json');
+  let session;
   try {
-    session = await launch(userDataDir, true);
+    session = await launch(newProfile(), true);
   } catch (e) {
-    console.warn(`new-headless load failed (${e.message}); retrying headed`);
-    session = await launch(mkdtempSync(join(tmpdir(), 'mathpaste-live-')), false);
+    if (!(e instanceof NoServiceWorker)) throw e;
+    console.warn(`extension service worker did not appear in new headless (${e.message}); retrying headed`);
+    session = await launch(newProfile(), false);
   }
   const { context, sw } = session;
   const results = [];
@@ -77,5 +92,7 @@ try {
   console.error(`live-check could not run: ${e.message}`);
   process.exitCode = 1;
 } finally {
-  try { rmSync(userDataDir, { recursive: true, force: true }); } catch {}
+  for (const d of dirs) {
+    try { rmSync(d, { recursive: true, force: true }); } catch {}
+  }
 }
