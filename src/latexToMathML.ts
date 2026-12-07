@@ -11,7 +11,8 @@
 // operators and relations, big operators with limits, accents, and \text.
 // Anything unrecognized degrades gracefully (inlines a command's argument,
 // or drops it) rather than failing outright — same philosophy as the
-// existing LaTeX → AsciiMath converter in copy.ts.
+// LaTeX → AsciiMath converter (latexToAsciiMath.ts). What was degraded is
+// reported via latexToMathMLReport.
 
 type TokenType = "cmd" | "lbrace" | "rbrace" | "lbracket" | "rbracket" | "sup" | "sub" | "char";
 interface Token { type: TokenType; value: string; }
@@ -88,6 +89,8 @@ interface Atom { xml: string; naryChar?: string; }
 class Parser {
     private tokens: Token[];
     private pos = 0;
+    /** Constructs dropped or degraded, de-duplicated in first-seen order. */
+    readonly degraded = new Set<string>();
 
     constructor(tokens: Token[]) {
         this.tokens = tokens;
@@ -230,6 +233,7 @@ class Parser {
         }
         // Font-styling commands: best-effort — keep the content, drop the styling.
         if (name === "mathbf" || name === "mathcal" || name === "mathbb" || name === "boldsymbol") {
+            this.degraded.add(`\\${name}`);
             return { xml: this.parseArg() };
         }
         if (name in ACCENT_CHAR) {
@@ -239,6 +243,9 @@ class Parser {
         if (name === "left" || name === "right") {
             const d = this.next();
             if (!d) return { xml: "" };
+            if (d.type === "cmd" && !(d.value in SYMBOLS) && /^[a-zA-Z]/.test(d.value)) {
+                this.degraded.add(`\\${d.value}`); // named delimiter we can't map
+            }
             const raw = d.type === "cmd" ? (SYMBOLS[d.value] ?? d.value) : d.value;
             if (raw === ".") return { xml: "" }; // invisible delimiter
             return { xml: `<mo>${escapeXml(raw)}</mo>` };
@@ -250,7 +257,9 @@ class Parser {
             // best-effort flat sequence.
             if (this.peek()?.type === "lbrace") {
                 this.next();
-                while (this.pos < this.tokens.length && this.peek()!.type !== "rbrace") this.next();
+                let env = "";
+                while (this.pos < this.tokens.length && this.peek()!.type !== "rbrace") env += this.next()!.value;
+                if (name === "begin") this.degraded.add(`\\begin{${env}}`);
                 if (this.peek()?.type === "rbrace") this.next();
             }
             return { xml: "" };
@@ -259,6 +268,7 @@ class Parser {
         if (name === "{" || name === "}") return { xml: `<mo>${name}</mo>` };
 
         // Unrecognized command: inline its argument if it has one, else drop it.
+        if (!/^\s$/.test(name)) this.degraded.add(`\\${name}`);
         if (this.peek()?.type === "lbrace") return { xml: this.parseArg() };
         return { xml: "" };
     }
@@ -270,7 +280,20 @@ class Parser {
  * distinction (`$…$` vs `$$…$$` etc.).
  */
 export function latexToMathML(latex: string, isBlock: boolean): string {
-    const body = new Parser(tokenize(latex.trim())).parseSequence();
+    return latexToMathMLReport(latex, isBlock).xml;
+}
+
+/**
+ * latexToMathML plus what the conversion lost: font styling dropped
+ * (`\mathbb`, …), environments flattened (`\begin{name}`), and unrecognised
+ * commands (`\cmd`), de-duplicated in first-seen order.
+ */
+export function latexToMathMLReport(latex: string, isBlock: boolean): { xml: string; degraded: string[] } {
+    const parser = new Parser(tokenize(latex.trim()));
+    const body = parser.parseSequence();
     const display = isBlock ? ' display="block"' : "";
-    return `<math xmlns="http://www.w3.org/1998/Math/MathML"${display}><mrow>${body}</mrow></math>`;
+    return {
+        xml: `<math xmlns="http://www.w3.org/1998/Math/MathML"${display}><mrow>${body}</mrow></math>`,
+        degraded: Array.from(parser.degraded),
+    };
 }

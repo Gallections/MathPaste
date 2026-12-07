@@ -1,13 +1,23 @@
+import type { FormatOutput } from './renderers/types';
+
 /**
  * Best-effort LaTeX → AsciiMath converter.
  * Handles the most common academic math constructs via ordered regex passes.
  * Deeply nested braces degrade gracefully (converted to parentheses).
+ *
+ * `degraded` lists, de-duplicated in first-seen order, each environment
+ * collapsed to `...` (as `\begin{name}`) and each unrecognised command the
+ * final strip pass removed (as `\cmd`).
  */
-export function latexToAsciiMath(latex: string): string {
+export function latexToAsciiMath(latex: string): FormatOutput {
+    const degraded = new Set<string>();
     let s = latex.trim();
 
     // 1. Strip display-math environments (not representable in AsciiMath)
-    s = s.replace(/\\begin\{[^}]+\}[\s\S]*?\\end\{[^}]+\}/g, '...');
+    s = s.replace(/\\begin\{([^}]+)\}[\s\S]*?\\end\{[^}]+\}/g, (_match, env: string) => {
+        degraded.add(`\\begin{${env}}`);
+        return '...';
+    });
 
     // 2. Multi-argument commands (handle up to 3 iterative passes for nesting)
     for (let i = 0; i < 3; i++) {
@@ -135,7 +145,10 @@ export function latexToAsciiMath(latex: string): string {
     s = s.replace(/\\hspace\{[^}]*\}/g, ' ');
 
     // 8. Strip remaining unrecognised \commands
-    s = s.replace(/\\[a-zA-Z]+\*?/g, '');
+    s = s.replace(/\\[a-zA-Z]+\*?/g, cmd => {
+        degraded.add(cmd);
+        return '';
+    });
 
     // 9. Bare braces → parentheses
     s = s.replace(/\{/g, '(').replace(/\}/g, ')');
@@ -143,5 +156,5 @@ export function latexToAsciiMath(latex: string): string {
     // 10. Collapse multiple spaces
     s = s.replace(/ {2,}/g, ' ').trim();
 
-    return s;
+    return { text: s, degraded: Array.from(degraded) };
 }

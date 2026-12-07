@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { latexToMathML } from './latexToMathML';
+import { latexToMathML, latexToMathMLReport } from './latexToMathML';
 
 // Unwraps the outer <math ...><mrow>...</mrow></math> wrapper for terser
 // assertions on the interesting inner content.
@@ -176,5 +176,39 @@ describe('latexToMathML — graceful degradation', () => {
 
     it('does not loop forever on a stray, argument-less script token', () => {
         expect(() => inner('^')).not.toThrow();
+    });
+});
+
+describe('latexToMathMLReport — degradation reporting', () => {
+    const degraded = (latex: string) => latexToMathMLReport(latex, false).degraded;
+
+    it('reports nothing for fully supported input', () => {
+        expect(degraded('x^2')).toEqual([]);
+        expect(degraded('\\frac{\\alpha}{\\sqrt[3]{x}} \\leq \\sum_{i=1}^n \\hat{y}_i')).toEqual([]);
+        expect(degraded('\\text{if } \\left( a \\right) \\quad \\sin x')).toEqual([]);
+    });
+
+    it('reports dropped font styling', () => {
+        expect(degraded('\\mathbb{R}')).toEqual(['\\mathbb']);
+        expect(degraded('\\mathbf{v} + \\mathcal{F} + \\boldsymbol{\\mu}'))
+            .toEqual(['\\mathbf', '\\mathcal', '\\boldsymbol']);
+    });
+
+    it('reports a flattened environment as \\begin{name}', () => {
+        expect(degraded('\\begin{pmatrix}a & b\\end{pmatrix}')).toEqual(['\\begin{pmatrix}']);
+    });
+
+    it('reports unrecognised commands, with or without an argument', () => {
+        expect(degraded('\\madeUpWrapper{x} + \\totallyMadeUp')).toEqual(['\\madeUpWrapper', '\\totallyMadeUp']);
+    });
+
+    it('de-duplicates within one equation, first-seen order', () => {
+        expect(degraded('\\mathbb{R} \\foo \\mathbb{C} \\foo')).toEqual(['\\mathbb', '\\foo']);
+    });
+
+    it('returns the same xml as latexToMathML', () => {
+        for (const [tex, block] of [['\\mathbb{R}', false], ['\\frac{a}{b}', true], ['\\begin{matrix}x\\end{matrix}', false]] as const) {
+            expect(latexToMathMLReport(tex, block).xml).toBe(latexToMathML(tex, block));
+        }
     });
 });

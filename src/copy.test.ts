@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import * as harness from './testHelpers/copyHarness';
+import type { CopyReport } from './renderers/types';
 
 // copy.ts runs module-level side effects on import (reads storage, may
 // register a "copy" listener) — same as background.ts/frontend.ts — so
@@ -321,7 +323,7 @@ describe('markdownFromClone', () => {
 // as inline ($...$) instead of block ($$...$$).
 describe('processHTML — ChatGPT-style block detection', () => {
     const wrappedFormat = (latex: string, isBlock: boolean) =>
-        isBlock ? `$$${latex}$$` : `$${latex}$`;
+        ({ text: isBlock ? `$$${latex}$$` : `$${latex}$`, degraded: [] });
 
     it('wraps a ChatGPT-style .katex > math[display="block"] equation as block', async () => {
         const { processHTML } = await loadCopy();
@@ -375,7 +377,7 @@ describe('processHTML — ChatGPT-style block detection', () => {
 // everything else.
 describe('processHTML — mixed prose + annotation-less equation', () => {
     const wrappedFormat = (latex: string, isBlock: boolean) =>
-        isBlock ? `$$${latex}$$` : `$${latex}$`;
+        ({ text: isBlock ? `$$${latex}$$` : `$${latex}$`, degraded: [] });
 
     it('preserves surrounding text and replaces only the equation, even with no annotation present', async () => {
         const { processHTML } = await loadCopy();
@@ -458,13 +460,9 @@ describe('copy event — live synchronous interception (regression)', () => {
         };
     }
 
-    function resetMathpasteGlobals() {
-        document.body.innerHTML = '';
-        for (const key of ['__mathpasteGeneration', '__mathpasteListener', '__mathpasteCurrentFormat',
-                            '__mathpasteIsActive', '__mathpasteOptionToFunction']) {
-            delete (window as any)[key];
-        }
-    }
+    // Shared harness reset: also detaches the previous load's listener, so
+    // stale listeners don't pile up and double-handle later copy events.
+    const resetMathpasteGlobals = harness.resetMathpasteGlobals;
 
     // Prior tests in this file (and this file's own generic loadCopy()) leave
     // window.__mathpasteGeneration set — initForCurrentGeneration()'s
@@ -616,5 +614,361 @@ describe('copy event — live synchronous interception (regression)', () => {
         document.dispatchEvent(event);
 
         expect(event.defaultPrevented).toBe(false);
+    });
+});
+
+// ─── Copy report (mathpaste:copy-report) ────────────────────────────────────
+// Every copy that finds math dispatches a CopyReport on window after the
+// clipboard is written (or after deciding to fail open). No math at all, or
+// format "None", dispatches nothing.
+describe('copy report', () => {
+    let reports: CopyReport[] = [];
+    const onReport = (e: Event) => reports.push((e as CustomEvent<CopyReport>).detail);
+
+    beforeEach(() => {
+        reports = [];
+        window.addEventListener('mathpaste:copy-report', onReport);
+    });
+    afterEach(() => {
+        window.removeEventListener('mathpaste:copy-report', onReport);
+        vi.restoreAllMocks();
+        harness.resetMathpasteGlobals();
+    });
+
+    const ann = (tex: string, display?: string) =>
+        `<span class="katex-mathml"><math${display ? ` display="${display}"` : ''}><semantics><mrow><mi>HIDDEN</mi></mrow>` +
+        `<annotation encoding="application/x-tex">${tex}</annotation></semantics></math></span>`;
+    const katexInline = (tex: string) =>
+        `<span class="katex">${ann(tex)}<span class="katex-html" aria-hidden="true"><span class="base"><span class="mord">v</span></span></span></span>`;
+    /** A KaTeX root nothing can convert: empty annotation, empty visual layer. */
+    const unconvertible = `<span class="katex">${ann('')}<span class="katex-html" aria-hidden="true"></span></span>`;
+
+    /** Loads copy.ts, puts `html` in the body, optionally fails extraction for roots matching `failSelector`, copies all. */
+    async function copy(formatId: string, html: string, failSelector?: string) {
+        harness.resetMathpasteGlobals();
+        await harness.loadCopyAndWaitForListener(formatId);
+        if (failSelector) {
+            const { katexAdapter } = await import('./renderers/adapters/katex');
+            const real = katexAdapter.extract;
+            vi.spyOn(katexAdapter, 'extract').mockImplementation(root =>
+                root.matches(failSelector) ? null : real(root));
+        }
+        document.body.innerHTML = html;
+        const range = document.createRange();
+        range.selectNodeContents(document.body);
+        const sel = window.getSelection()!;
+        sel.removeAllRanges();
+        sel.addRange(range);
+        const dt = new harness.FakeDataTransfer();
+        const event = harness.makeCopyEvent(dt);
+        document.dispatchEvent(event);
+        sel.removeAllRanges();
+        return { plain: dt.getData('text/plain'), html: dt.getData('text/html'), prevented: event.defaultPrevented };
+    }
+
+    it('no math at all: native copy stands and no report is dispatched', async () => {
+        const out = await copy('math_paste_LaTex', '<p>just prose</p>');
+        expect(out.prevented).toBe(false);
+        expect(reports).toEqual([]);
+    });
+
+    it('no math at all (Word): native copy stands and no report is dispatched', async () => {
+        const out = await copy('math_paste_Word', '<p>just prose</p>');
+        expect(out.prevented).toBe(false);
+        expect(reports).toEqual([]);
+    });
+
+    // Ruling R12: Markdown still converts prose-only selections (existing
+    // feature) but, with no math, dispatches no report.
+    it('no math at all (Markdown): prose is still converted, no report is dispatched', async () => {
+        const out = await copy('math_paste_Markdown', '<p>just <strong>bold</strong> prose</p>');
+        expect(out.prevented).toBe(true);
+        expect(out.plain).toBe('just **bold** prose');
+        expect(reports).toEqual([]);
+    });
+
+    it('the only root cannot be extracted: fails open, reports it unconverted', async () => {
+        const out = await copy('math_paste_LaTex', `<p>a ${unconvertible} b</p>`);
+        expect(out.prevented).toBe(false);
+        expect(out.plain).toBe('');
+        expect(reports).toEqual([
+            { formatId: 'math_paste_LaTex', total: 1, exact: 0, approx: 0, unconverted: 1, notes: [] },
+        ]);
+    });
+
+    for (const formatId of ['math_paste_Markdown', 'math_paste_Word', 'math_paste_AsciiMath']) {
+        it(`the only root cannot be extracted (${formatId}): fails open, reports it unconverted`, async () => {
+            const out = await copy(formatId, `<p>a ${unconvertible} b</p>`);
+            expect(out.prevented).toBe(false);
+            expect(reports).toEqual([
+                { formatId, total: 1, exact: 0, approx: 0, unconverted: 1, notes: [] },
+            ]);
+        });
+    }
+
+    it('one exact KaTeX equation as LaTeX reports {total:1, exact:1}', async () => {
+        const out = await copy('math_paste_LaTex', katexInline('x^2'));
+        expect(out.prevented).toBe(true);
+        expect(out.plain).toBe('x^2');
+        expect(reports).toEqual([
+            { formatId: 'math_paste_LaTex', total: 1, exact: 1, approx: 0, unconverted: 0, notes: [] },
+        ]);
+    });
+
+    it('dispatches exactly once, after the clipboard is written', async () => {
+        let plainAtDispatch: string | null = null;
+        const dtSpy = vi.spyOn(harness.FakeDataTransfer.prototype, 'setData');
+        window.addEventListener('mathpaste:copy-report', () => {
+            plainAtDispatch = dtSpy.mock.calls.filter(c => c[0] === 'text/plain').map(c => c[1]).join('|');
+        }, { once: true });
+        await copy('math_paste_Obsidian', katexInline('y'));
+        expect(reports).toHaveLength(1);
+        expect(plainAtDispatch).toBe('$y$');
+    });
+
+    it('Typst copies are reported approx with the passthrough note', async () => {
+        await copy('math_paste_Typst', katexInline('x') + katexInline('y'));
+        expect(reports).toEqual([{
+            formatId: 'math_paste_Typst', total: 2, exact: 0, approx: 2, unconverted: 0,
+            notes: ['Typst output is LaTeX passthrough'],
+        }]);
+    });
+
+    it('AsciiMath reports commands its converter drops', async () => {
+        const out = await copy('math_paste_AsciiMath', katexInline('\\foo{x}+1'));
+        expect(out.plain).toBe('(x)+1');
+        expect(reports).toEqual([{
+            formatId: 'math_paste_AsciiMath', total: 1, exact: 0, approx: 1, unconverted: 0,
+            notes: ['uses unsupported `\\foo`'],
+        }]);
+    });
+
+    it('an HTML-only (reconstructed) equation is reported approx with its adapter note', async () => {
+        const { KATEX_HTML_ONLY_FRAC } = await import('./testHelpers/katexFixtures');
+        await copy('math_paste_LaTex', `<span class="katex-display">${KATEX_HTML_ONLY_FRAC}</span>`);
+        expect(reports).toEqual([{
+            formatId: 'math_paste_LaTex', total: 1, exact: 0, approx: 1, unconverted: 0,
+            notes: ['reconstructed from rendered layout'],
+        }]);
+    });
+
+    it('Word with the page MathML tree is exact', async () => {
+        await copy('math_paste_Word', katexInline('\\mathbb{R}'));
+        expect(reports).toEqual([
+            { formatId: 'math_paste_Word', total: 1, exact: 1, approx: 0, unconverted: 0, notes: [] },
+        ]);
+    });
+
+    it('Word synthesizing MathML reports what latexToMathML degraded', async () => {
+        await copy('math_paste_Word',
+            '<span class="katex"><span class="katex-mathml"><annotation encoding="application/x-tex">\\mathbb{R}</annotation></span></span>');
+        expect(reports).toEqual([{
+            formatId: 'math_paste_Word', total: 1, exact: 0, approx: 1, unconverted: 0,
+            notes: ['uses unsupported `\\mathbb`'],
+        }]);
+    });
+
+    it('plain-text LaTeX delimiters are reported (no rendered math)', async () => {
+        harness.resetMathpasteGlobals();
+        await harness.loadCopyAndWaitForListener('math_paste_MathJax');
+        const textNode = document.createTextNode('Area $\\pi r^2$ and $$E$$');
+        document.body.appendChild(textNode);
+        const range = document.createRange();
+        range.selectNodeContents(textNode);
+        const sel = window.getSelection()!;
+        sel.removeAllRanges();
+        sel.addRange(range);
+        // Strategy 2 only runs when the cloned HTML is empty — model a text
+        // selection whose clone serializes to nothing.
+        vi.spyOn(Range.prototype, 'cloneContents').mockReturnValue(document.createDocumentFragment());
+        const dt = new harness.FakeDataTransfer();
+        document.dispatchEvent(harness.makeCopyEvent(dt));
+        sel.removeAllRanges();
+
+        expect(dt.getData('text/plain')).toBe('Area \\(\\pi r^2\\) and \\[E\\]');
+        expect(reports).toEqual([
+            { formatId: 'math_paste_MathJax', total: 2, exact: 2, approx: 0, unconverted: 0, notes: [] },
+        ]);
+    });
+
+    it('format "None" dispatches nothing', async () => {
+        const out = await copy('math_paste_None', katexInline('x'));
+        expect(out.prevented).toBe(false);
+        expect(reports).toEqual([]);
+    });
+
+    it('conversion off dispatches nothing', async () => {
+        harness.resetMathpasteGlobals();
+        vi.resetModules();
+        const chromeMock = harness.mockChromeWithFormat('math_paste_LaTex');
+        chromeMock.storage.local.get = vi.fn((key: string) => Promise.resolve(
+            key === 'mathpaste_format' ? { mathpaste_format: 'math_paste_LaTex' }
+                : key === 'mathpaste_functionality_enabled' ? { mathpaste_functionality_enabled: false } : {}));
+        vi.stubGlobal('chrome', chromeMock);
+        await import('./copy');
+        for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 0));
+
+        document.body.innerHTML = katexInline('x');
+        const range = document.createRange();
+        range.selectNodeContents(document.body);
+        window.getSelection()!.removeAllRanges();
+        window.getSelection()!.addRange(range);
+        const event = harness.makeCopyEvent(new harness.FakeDataTransfer());
+        document.dispatchEvent(event);
+        window.getSelection()!.removeAllRanges();
+
+        expect(event.defaultPrevented).toBe(false);
+        expect(reports).toEqual([]);
+    });
+
+    // Mixed selection (ruling R10): an unconverted root keeps its visible
+    // clone content but loses the adapter's hidden duplicate nodes
+    // (`.katex-mathml` for KaTeX), and is counted unconverted.
+    describe('mixed selection with an unconverted root', () => {
+        const mixed = `<p>A ${katexInline('a')} B ` +
+            `<span class="katex fail">${ann('b')}<span class="katex-html" aria-hidden="true"><span class="base"><span class="mord">SHOWN</span></span></span></span> C</p>`;
+
+        it('LaTeX: converts the good root, keeps the bad root as shown, reports both', async () => {
+            const out = await copy('math_paste_LaTex', mixed, '.fail');
+            expect(out.prevented).toBe(true);
+            expect(out.plain).toBe('A a B SHOWN C');
+            expect(out.html).not.toContain('HIDDEN');
+            expect(reports).toEqual([
+                { formatId: 'math_paste_LaTex', total: 2, exact: 1, approx: 0, unconverted: 1, notes: [] },
+            ]);
+        });
+
+        it('Markdown: same rule', async () => {
+            const out = await copy('math_paste_Markdown', mixed, '.fail');
+            expect(out.prevented).toBe(true);
+            expect(out.plain).toBe('A $a$ B SHOWN C');
+            expect(reports).toEqual([
+                { formatId: 'math_paste_Markdown', total: 2, exact: 1, approx: 0, unconverted: 1, notes: [] },
+            ]);
+        });
+
+        it('Word: same rule', async () => {
+            const out = await copy('math_paste_Word', mixed, '.fail');
+            expect(out.prevented).toBe(true);
+            expect(out.plain).toContain('SHOWN');
+            expect(out.plain).not.toContain('HIDDENSHOWN');
+            expect(reports).toEqual([
+                { formatId: 'math_paste_Word', total: 2, exact: 1, approx: 0, unconverted: 1, notes: [] },
+            ]);
+        });
+
+        it('never touches the live page', async () => {
+            await copy('math_paste_LaTex', mixed, '.fail');
+            expect(document.querySelectorAll('.katex-mathml')).toHaveLength(2);
+        });
+    });
+
+    it('live-DOM fallback reports unconverted live roots alongside converted ones', async () => {
+        // Selection starts inside the visible glyphs, so the clone holds no
+        // converted root; the live fallback finds one good and one bad root.
+        harness.resetMathpasteGlobals();
+        await harness.loadCopyAndWaitForListener('math_paste_LaTex');
+        const { katexAdapter } = await import('./renderers/adapters/katex');
+        const real = katexAdapter.extract;
+        vi.spyOn(katexAdapter, 'extract').mockImplementation(root => root.matches('.fail') ? null : real(root));
+        document.body.innerHTML = katexInline('g') + `<span class="katex fail">${ann('b')}</span>`;
+        const glyph = document.querySelector('.katex-html .mord')!.firstChild as Text;
+        const range = document.createRange();
+        range.setStart(glyph, 0);
+        range.setEnd(glyph, 1);
+        // Extend over the second root via a second range on the live page.
+        const range2 = document.createRange();
+        range2.selectNode(document.querySelector('.fail')!);
+        // jsdom keeps one range per selection, so emulate a 2-range selection.
+        vi.spyOn(window, 'getSelection').mockReturnValue({
+            rangeCount: 2,
+            getRangeAt: (i: number) => [range, range2][i],
+            toString: () => '',
+        } as unknown as Selection);
+        vi.spyOn(Range.prototype, 'cloneContents').mockImplementation(() => {
+            const frag = document.createDocumentFragment();
+            frag.appendChild(document.createTextNode('v'));
+            return frag;
+        });
+        const dt = new harness.FakeDataTransfer();
+        const event = harness.makeCopyEvent(dt);
+        document.dispatchEvent(event);
+
+        expect(event.defaultPrevented).toBe(true);
+        expect(dt.getData('text/plain')).toBe('g');
+        expect(reports).toEqual([
+            { formatId: 'math_paste_LaTex', total: 2, exact: 1, approx: 0, unconverted: 1, notes: [] },
+        ]);
+    });
+
+    it('plain-text Typst block counts its equation once despite the chained passes', async () => {
+        harness.resetMathpasteGlobals();
+        await harness.loadCopyAndWaitForListener('math_paste_Typst');
+        document.body.appendChild(document.createTextNode('$$x$$'));
+        const range = document.createRange();
+        range.selectNodeContents(document.body);
+        window.getSelection()!.removeAllRanges();
+        window.getSelection()!.addRange(range);
+        vi.spyOn(Range.prototype, 'cloneContents').mockReturnValue(document.createDocumentFragment());
+        const dt = new harness.FakeDataTransfer();
+        document.dispatchEvent(harness.makeCopyEvent(dt));
+        window.getSelection()!.removeAllRanges();
+
+        // Output unchanged from v2.0 (the block re-matches as inline — a
+        // pre-existing quirk until the real Typst converter lands).
+        expect(dt.getData('text/plain')).toBe('$x$');
+        expect(reports).toEqual([{
+            formatId: 'math_paste_Typst', total: 1, exact: 0, approx: 1, unconverted: 0,
+            notes: ['Typst output is LaTeX passthrough'],
+        }]);
+    });
+});
+
+describe('report entries from the pipeline helpers', () => {
+    const fmt = (latex: string, isBlock: boolean) => ({ text: isBlock ? `[${latex}]` : latex, degraded: latex === 'bad' ? ['\\bad'] : [] });
+
+    it('processHTML returns one entry per root with the format degradation', async () => {
+        const { processHTML } = await loadCopy();
+        const { makeKatexInline } = await import('./testHelpers/katexFixtures');
+        const body = document.createElement('div');
+        body.append(makeKatexInline('ok'), ' ', makeKatexInline('bad'));
+        const { text, results } = processHTML(body, fmt);
+        expect(text).toBe('ok bad');
+        expect(results.map(r => [r.hit?.fidelity, r.degraded])).toEqual([['exact', []], ['exact', ['\\bad']]]);
+    });
+
+    it('processHTML strips the hidden duplicate of an unconverted root but keeps its visible content', async () => {
+        const { processHTML } = await loadCopy();
+        const body = document.createElement('div');
+        body.innerHTML = '<span class="katex"><span class="katex-mathml"><math><mi>HIDDEN</mi>' +
+            '<annotation encoding="application/x-tex"></annotation></math></span><span class="katex-html"></span></span>' +
+            '<span class="katex"><span class="katex-mathml"><math><annotation encoding="application/x-tex">y</annotation></math></span></span>';
+        const before = body.innerHTML;
+        const { text, replaced, results } = processHTML(body, fmt);
+        expect(replaced).toBe(1);
+        expect(text).toBe('y');
+        expect(results.map(r => r.hit === null)).toEqual([true, false]);
+        expect(body.innerHTML).toBe(before); // input untouched (works on a clone)
+    });
+
+    it('processPlainTextForWord reports latexToMathML degradation per equation', async () => {
+        const { processPlainTextForWord } = await loadCopy();
+        const { results } = processPlainTextForWord('$\\mathbb{R}$ and $x$');
+        expect(results).toEqual([
+            { hit: { fidelity: 'exact', notes: [] }, degraded: ['\\mathbb'] },
+            { hit: { fidelity: 'exact', notes: [] }, degraded: [] },
+        ]);
+    });
+
+    it('processFromLiveDOMForWord reports a page MathML tree as nothing degraded', async () => {
+        const { processFromLiveDOMForWord } = await loadCopy();
+        document.body.innerHTML = '';
+        document.body.appendChild(makeKatexDisplayWithMathML('\\mathbb{R}', 'M'));
+        const range = document.createRange();
+        range.selectNodeContents(document.body);
+        const result = processFromLiveDOMForWord([range])!;
+        expect(result.results).toHaveLength(1);
+        expect(result.results[0].hit?.mathml).toBeDefined();
+        expect(result.results[0].degraded).toEqual([]);
     });
 });

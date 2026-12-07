@@ -45,3 +45,34 @@ export interface RootMatch {
     /** Always an array (empty when the adapter has no companions). */
     companions: Node[];
 }
+
+/** A format function's output plus what it had to drop or degrade (e.g. `\foo`, `\begin{cases}`). */
+export interface FormatOutput {
+    text: string;
+    degraded: string[];
+}
+
+/** Formats one equation's LaTeX for the clipboard. */
+export type FormatFn = (latex: string, isBlock: boolean) => FormatOutput;
+
+/**
+ * The part of a hit the copy report reads. A full `MathHit` satisfies it;
+ * plain-text delimiter matches (no rendered root) pass `{ fidelity, notes }`.
+ */
+export type ReportedHit = Pick<MathHit, 'fidelity' | 'notes' | 'mathml'>;
+
+/** One equation's outcome in a copy: `hit === null` means it was not converted. */
+export interface ReportEntry {
+    hit: ReportedHit | null;
+    degraded: string[];
+}
+
+/** Summary of one copy, dispatched as `mathpaste:copy-report` on `window`. */
+export interface CopyReport {
+    formatId: string;
+    total: number;
+    exact: number;
+    approx: number;
+    unconverted: number;
+    notes: string[];
+}
