@@ -25,11 +25,15 @@ function byId(el: Element, id: string): Element | null {
     return top.querySelector?.(idSelector(id)) ?? null;
 }
 
-/** `el` when it has `id`, else its descendant with `id` (a frame wrapped in its display block). */
+/**
+ * `el` when it has `id`, else — when `el` is a display block — its
+ * descendant with `id` (the frame it wraps). Any other element is not
+ * searched, so an unrelated large sibling never costs a subtree scan.
+ */
 function selfOrDescendantWithId(el: Element | null, id: string): Element | null {
     if (!el) return null;
     if (el.id === id) return el;
-    return el.querySelector(idSelector(id));
+    return el.matches(DISPLAY) ? el.querySelector(idSelector(id)) : null;
 }
 
 /** The frame a script renders into: MathJax puts it (or its display block) right before the script. */
