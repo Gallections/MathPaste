@@ -33,14 +33,6 @@ function withCompanions(c: Candidate): RootMatch {
     return { root: c.root, adapter: c.adapter, companions: c.adapter.companionsOf?.(c.root) ?? [] };
 }
 
-/** True if `m` sits strictly inside another root, or inside a higher-priority match's companion. */
-function isClaimedByOther(m: RootMatch, all: RootMatch[]): boolean {
-    return all.some(other => other !== m && (
-        (other.root !== m.root && other.root.contains(m.root))
-        || (other.adapter.priority > m.adapter.priority && other.companions.some(c => c.contains(m.root)))
-    ));
-}
-
 function documentOrder(a: RootMatch, b: RootMatch): number {
     if (a.root === b.root) return 0;
     return a.root.compareDocumentPosition(b.root) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
@@ -55,13 +47,86 @@ export function findRoots(scope: ParentNode, adapters: readonly RendererAdapter[
     return resolveOverlaps(collectCandidates(scope, adapters).map(withCompanions));
 }
 
+/**
+ * Drops every match that sits strictly inside another root, or inside (or
+ * on) a companion of a higher-priority match; returns the rest in document
+ * order. Roots are unique here (collectCandidates). Linear apart from the
+ * sort: nesting is a sweep over the document-ordered roots with a stack of
+ * the roots enclosing the current one, and the companion rule walks each
+ * root's ancestors against an index of companion nodes.
+ */
 function resolveOverlaps(matches: RootMatch[]): RootMatch[] {
-    return matches.filter(m => !isClaimedByOther(m, matches)).sort(documentOrder);
+    const ordered = [...matches].sort(documentOrder);
+
+    // Highest priority among the matches owning each companion node.
+    const companionOwner = new Map<Node, number>();
+    for (const m of ordered) {
+        for (const c of m.companions) {
+            const prev = companionOwner.get(c);
+            if (prev === undefined || m.adapter.priority > prev) companionOwner.set(c, m.adapter.priority);
+        }
+    }
+    const inHigherCompanion = (m: RootMatch): boolean => {
+        if (companionOwner.size === 0) return false;
+        for (let n: Node | null = m.root; n; n = n.parentNode) {
+            const owner = companionOwner.get(n);
+            if (owner !== undefined && owner > m.adapter.priority) return true;
+        }
+        return false;
+    };
+
+    // In document order an enclosing root always comes before the roots it
+    // contains, so after popping the roots that end before `m`, a non-empty
+    // stack means `m` is nested. Claimed roots stay on the stack: they still
+    // enclose their descendants.
+    const open: Element[] = [];
+    const kept: RootMatch[] = [];
+    for (const m of ordered) {
+        while (open.length > 0 && !open[open.length - 1].contains(m.root)) open.pop();
+        const nested = open.length > 0;
+        open.push(m.root);
+        if (!nested && !inHigherCompanion(m)) kept.push(m);
+    }
+    return kept;
 }
 
-function intersects(range: Range, node: Node): boolean {
+/** True when `a` comes strictly before `b` in tree order (an ancestor precedes its descendants). */
+function precedes(a: Node, b: Node): boolean {
+    return a !== b && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+}
+
+/** True when `child` (a child of `parent`) sits at index `offset` or later. */
+function atOrAfterOffset(parent: Node, child: Node, offset: number): boolean {
+    const at = parent.childNodes[offset];
+    return at !== undefined && (at === child || precedes(at, child));
+}
+
+/** The child of `ancestor` (a proper ancestor of `node`) that is or contains `node`. */
+function childToward(ancestor: Node, node: Node): Node {
+    let child = node;
+    while (child.parentNode !== ancestor) child = child.parentNode!;
+    return child;
+}
+
+/**
+ * `Range.intersectsNode`, computed from tree-order comparisons alone. Same
+ * answer as the DOM method (the spec's boundary-point comparisons, case by
+ * case), but never walks the tree between the boundary and the node — jsdom's
+ * intersectsNode does, which made checking every root of a large page
+ * quadratic. Exported for its equivalence test.
+ */
+export function rangeIntersectsNode(range: Range, node: Node): boolean {
     try {
-        return range.intersectsNode(node);
+        const { startContainer: start, startOffset, endContainer: end, endOffset } = range;
+        if (node.getRootNode() !== start.getRootNode()) return false;
+        if (!node.parentNode) return true;
+        // The node ends after the range starts: (parent, index + 1) is after the start…
+        const endsAfterStart = node.contains(start)
+            || (start.contains(node) ? atOrAfterOffset(start, childToward(start, node), startOffset) : precedes(start, node));
+        if (!endsAfterStart) return false;
+        // …and begins before the range ends: (parent, index) is before the end.
+        return node.contains(end)
+            || (end.contains(node) ? !atOrAfterOffset(end, childToward(end, node), endOffset) : precedes(node, end));
     } catch {
         return false; // cross-origin frame or detached node — skip silently
     }
@@ -74,9 +139,13 @@ function intersects(range: Range, node: Node): boolean {
  */
 export function intersectingRoots(ranges: Range[], adapters: readonly RendererAdapter[] = ADAPTERS): RootMatch[] {
     if (ranges.length === 0) return [];
-    const hitsRange = (m: RootMatch) =>
-        [m.root, ...m.companions].some(node => ranges.some(r => intersects(r, node)));
-    return resolveOverlaps(collectCandidates(document, adapters).map(withCompanions).filter(hitsRange));
+    const hits = (node: Node) => ranges.some(r => rangeIntersectsNode(r, node));
+    const matches: RootMatch[] = [];
+    for (const c of collectCandidates(document, adapters)) {
+        const m = withCompanions(c);
+        if (hits(m.root) || m.companions.some(hits)) matches.push(m);
+    }
+    return resolveOverlaps(matches);
 }
 
 /** Runs the match's adapter; a throwing adapter fails open (null) rather than breaking the copy. */
@@ -126,13 +195,16 @@ function sameEquation(cloned: RootMatch, live: MathHit): boolean {
  * borrowed only when it plausibly is the same equation (sameEquation). A skipped root keeps
  * its own result, which the copy report already counts as approx or
  * unconverted. Does not mutate `clone`.
+ *
+ * `roots` may pass `findRoots(clone, adapters)` when the caller already has
+ * it (computed on the unmodified clone), so a copy resolves the clone once.
  */
 export function pairClonedRoots(
     clone: ParentNode,
     liveHits: ReadonlyArray<MathHit | null> | (() => ReadonlyArray<MathHit | null>),
     adapters: readonly RendererAdapter[] = ADAPTERS,
+    roots: readonly RootMatch[] = findRoots(clone, adapters),
 ): Map<Element, MathHit> {
-    const roots = findRoots(clone, adapters);
     const paired = new Map<Element, MathHit>();
     let live: ReadonlyArray<MathHit | null> | undefined;
     roots.forEach((m, i) => {

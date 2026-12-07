@@ -8,17 +8,34 @@ const SELECTOR = `${FRAME}, ${DISPLAY}, .MathJax_Preview, script[type^="math/tex
 const PREVIEW = '.MathJax_Preview';
 const FRAME_SUFFIX = '-Frame';
 
-/** Whichever node is the top of the tree `el` lives in: a document, fragment, or (detached) topmost element. */
-function scopeOf(el: Element): ParentNode {
-    const top = el.getRootNode();
-    return top as unknown as ParentNode;
+/** An attribute selector matching `id` exactly (no CSS identifier rules apply). */
+function idSelector(id: string): string {
+    return `[id="${id.replace(/["\\]/g, '\\$&')}"]`;
 }
 
-/** The equation element with `id` anywhere in `el`'s tree (works inside detached clones). */
+/**
+ * The equation element with `id` anywhere in `el`'s tree (works inside
+ * detached clones). A document, fragment or shadow root answers through its
+ * id lookup; only a detached element tree falls back to a selector scan.
+ */
 function byId(el: Element, id: string): Element | null {
     if (!id) return null;
-    const safe = id.replace(/["\\]/g, '\\$&');
-    return scopeOf(el).querySelector?.(`[id="${safe}"]`) ?? null;
+    const top = el.getRootNode() as Node & Partial<NonElementParentNode> & Partial<ParentNode>;
+    if (typeof top.getElementById === 'function') return top.getElementById(id);
+    return top.querySelector?.(idSelector(id)) ?? null;
+}
+
+/** `el` when it has `id`, else its descendant with `id` (a frame wrapped in its display block). */
+function selfOrDescendantWithId(el: Element | null, id: string): Element | null {
+    if (!el) return null;
+    if (el.id === id) return el;
+    return el.querySelector(idSelector(id));
+}
+
+/** The frame a script renders into: MathJax puts it (or its display block) right before the script. */
+function frameOfScript(script: Element): Element | null {
+    const id = `${script.id}${FRAME_SUFFIX}`;
+    return selfOrDescendantWithId(script.previousElementSibling, id) ?? byId(script, id);
 }
 
 function isScript(el: Element): boolean {
@@ -55,7 +72,7 @@ function rootOf(el: Element): Element | null {
     if (el.closest('mjx-container')) return null;
     if (el.matches(PREVIEW)) return frameAfterPreview(el) ? rootOf(frameAfterPreview(el)!) : null;
     if (isScript(el)) {
-        const frame = byId(el, `${el.id}${FRAME_SUFFIX}`);
+        const frame = frameOfScript(el);
         // The id pairing is authoritative, whatever class the output processor gave the frame.
         return frame ? (frame.closest(DISPLAY) ?? outerFrame(frame) ?? frame) : el;
     }
@@ -71,7 +88,10 @@ function scriptOf(root: Element): Element | null {
     const frame = frameOf(root);
     const id = frame?.id;
     if (!id || !id.endsWith(FRAME_SUFFIX)) return null;
-    const script = byId(root, id.slice(0, -FRAME_SUFFIX.length));
+    const scriptId = id.slice(0, -FRAME_SUFFIX.length);
+    // MathJax puts the script right after the root; look there before searching the tree.
+    const next = root.nextElementSibling;
+    const script = next?.id === scriptId ? next : byId(root, scriptId);
     return script && isScript(script) ? script : null;
 }
 

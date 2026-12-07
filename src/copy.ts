@@ -7,6 +7,7 @@ import {
     findRoots, intersectingRoots, extractHit, pairClonedRoots, createHitFinalizer, DEFINITION_ONLY,
     type HitFinalizer,
 } from './renderers/resolve';
+import { ADAPTERS } from './renderers/registry';
 import type { FormatFn, FormatOutput, MathHit, ReportEntry, ReportedHit, RootMatch } from './renderers/types';
 import { getStoredFormat, getStoredFunctionalityEnabled, getStoredGeneration, onFormatChange, onFunctionalityEnabledChange } from './state';
 
@@ -237,7 +238,8 @@ function setUpMarkdownPaste(event: ClipboardEvent) {
     // same tradeoff the other formats already accept in their own live-DOM
     // fallback.
     const finalize = createHitFinalizer();
-    if (findRoots(container).length === 0 && selRanges.length > 0) {
+    const roots = findRoots(container);
+    if (roots.length === 0 && selRanges.length > 0) {
         const live = formatLiveEntries(liveEntriesFor(selRanges), markdownFormat, finalize);
         if (live.text !== null) {
             if (setClipboardText(event, live.text.trim().replace(/\n{3,}/g, '\n\n'))) {
@@ -259,7 +261,7 @@ function setUpMarkdownPaste(event: ClipboardEvent) {
     // equation in the clone converted: unconverted roots keep their visible
     // content (stripUnconverted) and are reported (ruling R14). With no roots
     // at all the prose is still converted, with no report (ruling R12).
-    const md = markdownFromCloneWithReport(container, selRanges, finalize);
+    const md = markdownFromCloneWithReport(container, selRanges, finalize, roots);
     if (setClipboardText(event, md.text)) reportCopy(MARKDOWN_FORMAT_ID, md.results);
 }
 
@@ -275,16 +277,20 @@ export function markdownFromClone(container: HTMLElement, ranges: Range[], final
     return markdownFromCloneWithReport(container, ranges, finalize).text;
 }
 
-/** markdownFromClone plus one report entry per cloned root, in document order. */
+/**
+ * markdownFromClone plus one report entry per cloned root, in document order.
+ * `roots` may pass `findRoots(container)` when the caller already has it.
+ */
 export function markdownFromCloneWithReport(
     container: HTMLElement, ranges: Range[], finalize: HitFinalizer = createHitFinalizer(),
+    roots: readonly RootMatch[] = findRoots(container),
 ): { text: string; results: ReportEntry[] } {
     // Unfiltered (nulls kept) — pairClonedRoots pairs by index.
-    const paired = pairClonedRoots(container, () => liveEntriesFor(ranges));
+    const paired = pairClonedRoots(container, () => liveEntriesFor(ranges), ADAPTERS, roots);
     const final = new Map<Element, MathHit>();
 
     const results: ReportEntry[] = [];
-    for (const m of findRoots(container)) {
+    for (const m of roots) {
         const hit = finalize(paired.get(m.root) ?? null);
         if (hit === DEFINITION_ONLY) {
             dropDefinitionOnly(m);
@@ -414,11 +420,12 @@ export function processHTMLForWord(
     finalize: HitFinalizer = createHitFinalizer(),
 ): { html: string; text: string; replaced: number; results: ReportEntry[] } {
     const clone = htmlBody.cloneNode(true) as HTMLElement;
-    const paired = pairClonedRoots(clone, () => liveEntriesFor(ranges));
+    const roots = findRoots(clone);
+    const paired = pairClonedRoots(clone, () => liveEntriesFor(ranges), ADAPTERS, roots);
     let replaced = 0;
 
     const results: ReportEntry[] = [];
-    for (const m of findRoots(clone)) {
+    for (const m of roots) {
         const hit = finalize(paired.get(m.root) ?? null);
         if (hit === DEFINITION_ONLY) {
             dropDefinitionOnly(m);
@@ -530,7 +537,6 @@ function setUpMathPaste(event: ClipboardEvent, imgId: string | null) {
     const container = document.createElement('div');
     for (const range of selRanges) container.appendChild(range.cloneContents());
     const htmlText = container.innerHTML;
-    const plainText = sel?.toString() ?? "";
     const finalize = createHitFinalizer();
 
     // ── Strategy 1: cloned HTML with rendered math ──
@@ -557,6 +563,8 @@ function setUpMathPaste(event: ClipboardEvent, imgId: string | null) {
 
     // ── Strategy 2: Plain text containing LaTeX delimiters ──
     // Covers: platform copy buttons, Copilot (no rendering), markdown sources
+    // Read only now: serializing a large selection is not free, and Strategy 1 never needs it.
+    const plainText = sel?.toString() ?? "";
     if (plainText && hasLatexDelimiters(plainText)) {
         const { text, results } = processPlainText(plainText, formatFn);
         if (setClipboardText(event, text)) reportCopy(imgId, results);
@@ -580,11 +588,12 @@ export function processHTML(
     finalize: HitFinalizer = createHitFinalizer(),
 ): { html: string; text: string; replaced: number; results: ReportEntry[] } {
     const clone = htmlBody.cloneNode(true) as HTMLElement;
-    const paired = pairClonedRoots(clone, () => liveEntriesFor(ranges));
+    const roots = findRoots(clone);
+    const paired = pairClonedRoots(clone, () => liveEntriesFor(ranges), ADAPTERS, roots);
     let replaced = 0;
 
     const results: ReportEntry[] = [];
-    for (const m of findRoots(clone)) {
+    for (const m of roots) {
         const hit = finalize(paired.get(m.root) ?? null);
         if (hit === DEFINITION_ONLY) {
             dropDefinitionOnly(m);

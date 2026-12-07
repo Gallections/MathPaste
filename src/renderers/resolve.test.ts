@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { findRoots, intersectingRoots, extractHit, pairClonedRoots } from './resolve';
+import { findRoots, intersectingRoots, extractHit, pairClonedRoots, rangeIntersectsNode } from './resolve';
 import { ADAPTERS, combinedSelector } from './registry';
 import { katexAdapter } from './adapters/katex';
 import { mathjax2Adapter } from './adapters/mathjax2';
@@ -170,6 +170,35 @@ describe('findRoots', () => {
         expect(roots).toHaveLength(1);
         expect(roots[0].root).toBe(owner);
         expect(roots[0].companions).toEqual([k]);
+    });
+
+    // Pins for the linear overlap sweep (final review): same verdicts as the
+    // old all-pairs comparison.
+    it('three nested roots: only the outermost survives, and later siblings are kept', () => {
+        document.body.innerHTML =
+            '<div class="o"><div class="m"><span class="i"></span></div></div><span class="i"></span><div class="o"></div>';
+        const a = (selector: string, priority: number) => fakeAdapter({ id: selector, selector, priority });
+        const roots = findRoots(document, [a('.i', 90), a('.m', 50), a('.o', 10)]);
+        const all = Array.from(document.body.querySelectorAll('*'));
+        expect(roots.map(m => all.indexOf(m.root))).toEqual([0, 3, 4]);
+    });
+
+    it('a root claimed by a companion still drops the roots nested inside it', () => {
+        document.body.innerHTML = '<span class="owner"></span><div class="mid"><span class="inner"></span></div>';
+        const owner = fakeAdapter({ id: 'owner', selector: '.owner', priority: 90, companionsOf: r => [r.nextElementSibling!] });
+        const mid = fakeAdapter({ id: 'mid', selector: '.mid', priority: 50 });
+        const inner = fakeAdapter({ id: 'inner', selector: '.inner', priority: 95 });
+        const roots = findRoots(document, [owner, mid, inner]);
+        expect(roots.map(m => m.adapter.id)).toEqual(['owner']);
+    });
+
+    it('a root inside (not only on) a higher-priority companion is claimed; a lower-priority companion claims nothing', () => {
+        document.body.innerHTML = '<span class="hi"></span><div><span class="mid"></span></div><span class="lo"></span><div><span class="mid"></span></div>';
+        const hi = fakeAdapter({ id: 'hi', selector: '.hi', priority: 90, companionsOf: r => [r.nextElementSibling!] });
+        const mid = fakeAdapter({ id: 'mid', selector: '.mid', priority: 50 });
+        const lo = fakeAdapter({ id: 'lo', selector: '.lo', priority: 10, companionsOf: r => [r.nextElementSibling!] });
+        const roots = findRoots(document, [hi, mid, lo]);
+        expect(roots.map(m => m.adapter.id)).toEqual(['hi', 'lo', 'mid']);
     });
 
     it('skips an adapter whose selector is invalid in this browser instead of throwing', () => {
@@ -551,5 +580,50 @@ describe('pairClonedRoots — clipboard clone lost its TeX (ex patchMissingAnnot
         const map = pairClonedRoots(wrapper, liveHits([rangeOver(document.body)]));
         expect(map.get(r0)!.latex).toBe('a');
         expect(map.get(r1)!.latex).toBe('b');
+    });
+});
+
+describe('rangeIntersectsNode matches Range.intersectsNode', () => {
+    it('agrees with the DOM method for every node and many ranges (seeded fuzz)', () => {
+        document.body.innerHTML =
+            '<div id="a">one <b>two <i>three</i></b> four<p>five <span>six</span></p></div>'
+            + '<ul><li>x</li><li>y <em>z</em></li><li></li></ul>tail<section><div><p>deep</p></div></section>';
+        const nodes: Node[] = [];
+        const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_ALL);
+        for (let n: Node | null = walker.currentNode; n; n = walker.nextNode()) nodes.push(n);
+        const len = (n: Node) => n.nodeType === Node.TEXT_NODE ? (n as Text).length : n.childNodes.length;
+        let seed = 12345;
+        const rand = (k: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % k; };
+        let checked = 0;
+        for (let i = 0; i < 400; i++) {
+            const a = nodes[rand(nodes.length)], b = nodes[rand(nodes.length)];
+            const range = document.createRange();
+            range.setStart(a, rand(len(a) + 1));
+            range.setEnd(b, rand(len(b) + 1)); // collapses to the end when before the start
+            for (const n of nodes) {
+                expect(rangeIntersectsNode(range, n), `range #${i} vs ${n.nodeName}`).toBe(range.intersectsNode(n));
+                checked++;
+            }
+        }
+        expect(checked).toBe(400 * nodes.length);
+    });
+
+    it('is false for a node in another tree, true for a parentless node in the range tree', () => {
+        document.body.innerHTML = '<p>x</p>';
+        const range = document.createRange();
+        range.selectNodeContents(document.body);
+        expect(rangeIntersectsNode(range, document.createElement('div'))).toBe(false);
+        expect(rangeIntersectsNode(range, document)).toBe(true);
+    });
+});
+
+describe('pairClonedRoots — precomputed roots', () => {
+    it('pairs the roots it is handed instead of resolving the clone again', () => {
+        const wrapper = document.createElement('div');
+        wrapper.append(makeKatexInline('a'), makeKatexInline('b'));
+        const roots = findRoots(wrapper);
+        expect(pairClonedRoots(wrapper, [], ADAPTERS, roots).size).toBe(2);
+        expect(pairClonedRoots(wrapper, [], ADAPTERS, roots.slice(1)).size).toBe(1);
+        expect(pairClonedRoots(wrapper, [], ADAPTERS, []).size).toBe(0);
     });
 });

@@ -265,3 +265,35 @@ describe('unknown frame class', () => {
         expect((await copyWith('math_paste_LaTex', html)).plain).toBe('a z b');
     });
 });
+
+describe('script ↔ frame pairing away from the usual adjacency', () => {
+    const html = '<span class="MathJax" id="MathJax-Element-9-Frame"><span class="mi">y</span></span>'
+        + '<em>between</em><script type="math/tex" id="MathJax-Element-9">y^2</script>';
+
+    it('pairs by id in the document when the script is not right after its frame', () => {
+        document.body.innerHTML = html;
+        const roots = findRoots(document);
+        expect(roots).toHaveLength(1);
+        expect(roots[0].root.id).toBe('MathJax-Element-9-Frame');
+        expect(roots[0].companions).toEqual([document.querySelector('script')]);
+        expect(extractHit(roots[0])!.latex).toBe('y^2');
+    });
+
+    it('pairs by id inside a detached clone too', () => {
+        const clone = document.createElement('div');
+        clone.innerHTML = html;
+        const roots = findRoots(clone);
+        expect(roots).toHaveLength(1);
+        expect(extractHit(roots[0])!.latex).toBe('y^2');
+    });
+
+    it('pairs a display block wrapping its frame, script right after the block', () => {
+        const clone = document.createElement('div');
+        clone.innerHTML = '<div class="MathJax_Display"><span class="MathJax" id="MathJax-Element-3-Frame">z</span></div>'
+            + '<script type="math/tex; mode=display" id="MathJax-Element-3">z_1</script>';
+        const roots = findRoots(clone);
+        expect(roots).toHaveLength(1);
+        expect(roots[0].root.className).toBe('MathJax_Display');
+        expect(extractHit(roots[0])).toMatchObject({ latex: 'z_1', isBlock: true });
+    });
+});
