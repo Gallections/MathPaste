@@ -269,6 +269,47 @@ describe('markdownFromClone', () => {
 
         expect(markdownFromClone(clone, ranges)).toBe('Let $n$ be odd.');
     });
+
+    // ── Intentional changes vs. the pre-resolver Markdown path (ruling R11) ──
+    // Each case below behaved differently before the renderer refactor; the
+    // new behaviour follows pairClonedRoots / adapter semantics and is pinned
+    // here on purpose.
+
+    it('INTENTIONAL: ChatGPT-style partial selection takes block/inline from the live page ($$…$$, was $…$)', async () => {
+        const { markdownFromClone } = await loadCopy();
+        document.body.innerHTML = '<p>Intro</p><span class="katex"><math display="block"><semantics><mrow><mi>y</mi></mrow>' +
+            '<annotation encoding="application/x-tex">\\sum_i i</annotation></semantics></math>' +
+            '<span class="katex-html"><span class="base"><span class="mord">y</span></span></span></span><p>Tail</p>';
+        // Range starts in the visible glyphs, after the <math>, so the clone
+        // has the .katex root but neither the annotation nor math[display].
+        const glyph = document.querySelector('.katex-html .mord')!.firstChild!;
+        const range = document.createRange();
+        range.setStart(glyph, 0);
+        range.setEndAfter(document.body.lastChild!);
+        const clone = document.createElement('div');
+        clone.appendChild(range.cloneContents());
+        expect(clone.querySelector('math')).toBeNull();
+
+        expect(markdownFromClone(clone, [range])).toBe('$$\\sum_i i$$\n\nTail');
+    });
+
+    it('INTENTIONAL: a cloned root with no live counterpart becomes its own approx equation (was dropped)', async () => {
+        const { markdownFromClone } = await loadCopy();
+        const { KATEX_HTML_ONLY_FRAC } = await import('./testHelpers/katexFixtures');
+        const clone = document.createElement('div');
+        clone.innerHTML = `<p>See</p><span class="katex-display">${KATEX_HTML_ONLY_FRAC}</span>`;
+
+        expect(markdownFromClone(clone, [])).toBe('See\n\n$$\\frac{d}{dx}$$');
+    });
+
+    it('INTENTIONAL: mjx-container without display but containing math[display=block] is block (was inline)', async () => {
+        const { markdownFromClone } = await loadCopy();
+        document.body.innerHTML = '<mjx-container><math display="block">' +
+            '<annotation encoding="application/x-tex">q</annotation></math></mjx-container>';
+        const { clone, ranges } = cloneOfBody();
+
+        expect(markdownFromClone(clone, ranges)).toBe('$$q$$');
+    });
 });
 
 // Regression coverage for a real bug found via live browser testing against

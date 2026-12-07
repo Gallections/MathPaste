@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { katexAdapter } from './katex';
 import { findRoots, extractHit } from '../resolve';
 import { katexHtmlToLatex } from '../../katexHtmlToLatex';
@@ -130,72 +130,66 @@ describe('katexAdapter.extract', () => {
     });
 });
 
-// ─── Parity with today's copy.ts pipeline ─────────────────────────────────
-// The fixtures below mirror pipeline.regression.test.ts. For each one the
-// adapter must yield exactly what copy.ts's processHTML / processHTMLForWord
-// produce today, so Task 4 can switch over with zero snapshot changes.
+// ─── Expected hits for the regression fixtures ────────────────────────────
+// Same fixtures as pipeline.regression.test.ts (which pins the end-to-end
+// clipboard output). Here the adapter's own hits are pinned with fixed
+// expected values: latex, block/inline, fidelity, and whether the renderer's
+// own <math> tree is supplied for the Word path.
 
 const mathml = (tex: string, shown: string, display?: string) =>
     `<span class="katex-mathml"><math${display ? ` display="${display}"` : ''}><semantics><mrow><mi>${shown}</mi></mrow>` +
     `<annotation encoding="application/x-tex">${tex}</annotation></semantics></math></span>`;
 
-const PARITY_FIXTURES: Record<string, string> = {
-    katexDisplay: `<span class="katex-display"><span class="katex">${mathml('\\frac{a}{b}+x^2', 'ab', 'block')}<span class="katex-html" aria-hidden="true"><span class="base"><span class="mord mathnormal">ab</span></span></span></span></span>`,
-    katexInline: `<span class="katex">${mathml('E=mc^2', 'E')}<span class="katex-html" aria-hidden="true"><span class="base"><span class="mord mathnormal">E</span></span></span></span>`,
-    chatgptStyle: '<span class="katex"><math display="block"><semantics><mrow><mi>y</mi></mrow><annotation encoding="application/x-tex">\\sum_{i=1}^n i</annotation></semantics></math></span>',
-    katexHtmlOnly: `<span class="katex-display">${KATEX_HTML_ONLY_FRAC}</span>`,
-    mathjaxDisplayTex: '<mjx-container class="MathJax" display="true"><mjx-math>x</mjx-math><mjx-assistive-mml><math><semantics><mi>x</mi><annotation encoding="application/x-tex">\\int_0^1 x\\,dx</annotation></semantics></math></mjx-assistive-mml></mjx-container>',
-    mathjaxNoAnnotation: '<mjx-container class="MathJax" display="true"><mjx-math>z</mjx-math></mjx-container>',
-    proseMixed: `<p>Given <span class="katex">${mathml('a^2', 'a')}<span class="katex-html" aria-hidden="true"><span class="base"><span class="mord mathnormal">a</span></span></span></span> we get:</p>` +
-        `<span class="katex-display"><span class="katex">${mathml('a^2+b^2=c^2', 'abc', 'block')}<span class="katex-html" aria-hidden="true"><span class="base"><span class="mord mathnormal">abc</span></span></span></span></span><p>Done.</p>`,
+type Expected = { latex: string; isBlock: boolean; fidelity: 'exact' | 'approx'; mathml: boolean };
+
+const FIXTURES: Record<string, { html: string; hits: Expected[] }> = {
+    katexDisplay: {
+        html: `<span class="katex-display"><span class="katex">${mathml('\\frac{a}{b}+x^2', 'ab', 'block')}<span class="katex-html" aria-hidden="true"><span class="base"><span class="mord mathnormal">ab</span></span></span></span></span>`,
+        hits: [{ latex: '\\frac{a}{b}+x^2', isBlock: true, fidelity: 'exact', mathml: true }],
+    },
+    katexInline: {
+        html: `<span class="katex">${mathml('E=mc^2', 'E')}<span class="katex-html" aria-hidden="true"><span class="base"><span class="mord mathnormal">E</span></span></span></span>`,
+        hits: [{ latex: 'E=mc^2', isBlock: false, fidelity: 'exact', mathml: true }],
+    },
+    chatgptStyle: {
+        html: '<span class="katex"><math display="block"><semantics><mrow><mi>y</mi></mrow><annotation encoding="application/x-tex">\\sum_{i=1}^n i</annotation></semantics></math></span>',
+        hits: [{ latex: '\\sum_{i=1}^n i', isBlock: true, fidelity: 'exact', mathml: true }],
+    },
+    katexHtmlOnly: {
+        html: `<span class="katex-display">${KATEX_HTML_ONLY_FRAC}</span>`,
+        hits: [{ latex: '\\frac{d}{dx}', isBlock: true, fidelity: 'approx', mathml: false }],
+    },
+    mathjaxDisplayTex: {
+        html: '<mjx-container class="MathJax" display="true"><mjx-math>x</mjx-math><mjx-assistive-mml><math><semantics><mi>x</mi><annotation encoding="application/x-tex">\\int_0^1 x\\,dx</annotation></semantics></math></mjx-assistive-mml></mjx-container>',
+        hits: [{ latex: '\\int_0^1 x\\,dx', isBlock: true, fidelity: 'exact', mathml: true }],
+    },
+    mathjaxNoAnnotation: {
+        html: '<mjx-container class="MathJax" display="true"><mjx-math>z</mjx-math></mjx-container>',
+        hits: [{ latex: 'z', isBlock: true, fidelity: 'approx', mathml: false }],
+    },
+    proseMixed: {
+        html: `<p>Given <span class="katex">${mathml('a^2', 'a')}<span class="katex-html" aria-hidden="true"><span class="base"><span class="mord mathnormal">a</span></span></span></span> we get:</p>` +
+            `<span class="katex-display"><span class="katex">${mathml('a^2+b^2=c^2', 'abc', 'block')}<span class="katex-html" aria-hidden="true"><span class="base"><span class="mord mathnormal">abc</span></span></span></span></span><p>Done.</p>`,
+        hits: [
+            { latex: 'a^2', isBlock: false, fidelity: 'exact', mathml: true },
+            { latex: 'a^2+b^2=c^2', isBlock: true, fidelity: 'exact', mathml: true },
+        ],
+    },
 };
 
-describe('parity with copy.ts', () => {
-    afterEach(() => {
-        vi.unstubAllGlobals();
-    });
-
-    async function loadCopy() {
-        vi.resetModules();
-        vi.stubGlobal('chrome', {
-            storage: {
-                local: { get: vi.fn(() => Promise.resolve({})), set: vi.fn(() => Promise.resolve()) },
-                onChanged: { addListener: vi.fn() },
-            },
-        });
-        return import('../../copy');
-    }
-
-    for (const [name, html] of Object.entries(PARITY_FIXTURES)) {
-        it(`${name}: latex/isBlock match processHTML`, async () => {
-            const { processHTML } = await loadCopy();
+describe('hits for the regression fixtures', () => {
+    for (const [name, { html, hits: expected }] of Object.entries(FIXTURES)) {
+        it(name, () => {
             const body = document.createElement('div');
             body.innerHTML = html;
-            const sentinel = (latex: string, isBlock: boolean) => `[[${isBlock ? 'B' : 'I'}:${latex}]]`;
-            const expected = processHTML(body, sentinel).text.match(/\[\[[BI]:[\s\S]*?\]\]/g) ?? [];
-            const actual = findRoots(body)
-                .map(extractHit)
-                .filter(h => h !== null)
-                .map(h => sentinel(h!.latex, h!.isBlock));
-            expect(actual).toEqual(expected);
-        });
-
-        it(`${name}: mathml tree matches processHTMLForWord's choice`, async () => {
-            const { processHTMLForWord } = await loadCopy();
-            const body = document.createElement('div');
-            body.innerHTML = html;
-            const word = document.createElement('div');
-            word.innerHTML = processHTMLForWord(body).html;
-            const wordMaths = Array.from(word.querySelectorAll('math'));
-            const hits = findRoots(body).map(extractHit).filter(h => h !== null);
-            expect(hits).toHaveLength(wordMaths.length);
-            hits.forEach((hit, i) => {
-                if (!hit!.mathml) return; // synthesized by latexToMathML today too
-                const clone = hit!.mathml.cloneNode(true) as Element;
-                clone.setAttribute('xmlns', 'http://www.w3.org/1998/Math/MathML');
-                if (hit!.isBlock) clone.setAttribute('display', 'block');
-                expect(wordMaths[i].outerHTML).toBe(clone.outerHTML);
-            });
+            const hits = findRoots(body).map(extractHit);
+            expect(hits.map(h => h && {
+                latex: h.latex, isBlock: h.isBlock, fidelity: h.fidelity, mathml: h.mathml !== undefined,
+            })).toEqual(expected);
+            for (const h of hits) {
+                // The supplied tree is the root's own <math> (not a clone).
+                if (h?.mathml) expect(h.mathml).toBe(h.root.querySelector('math'));
+            }
         });
     }
 });

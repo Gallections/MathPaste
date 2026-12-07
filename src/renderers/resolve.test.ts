@@ -419,9 +419,10 @@ describe('pairClonedRoots — clipboard clone lost its TeX (ex patchMissingAnnot
         const clonedBody = makeClonedKatexWithEmptyAnnotation();
         const root = clonedBody.firstElementChild!;
 
+        // No live hit to borrow, so the clone's own approx reconstruction of
+        // its visible MathML (`<mi>x</mi>`) is used — never the live TeX.
         const hit = pairClonedRoots(clonedBody, liveHits([])).get(root);
-        expect(hit?.latex).not.toBe('x^2 + 1');
-        expect(hit?.fidelity).not.toBe('exact');
+        expect(hit).toMatchObject({ latex: 'x', fidelity: 'approx', isBlock: true, root });
     });
 
     it('pairs multiple math elements positionally', () => {
