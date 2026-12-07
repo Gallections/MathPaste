@@ -2,7 +2,8 @@ import type { CopyReport, ReportEntry } from './renderers/types';
 
 export const COPY_REPORT_EVENT = 'mathpaste:copy-report';
 
-const WORD_FORMAT_ID = 'math_paste_Word';
+/** Word format id — Word pastes MathML, which changes how fidelity is judged. */
+export const WORD_FORMAT_ID = 'math_paste_Word';
 
 /**
  * Turns an output converter's degradation entry into a user-facing note:

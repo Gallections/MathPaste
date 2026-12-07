@@ -1,7 +1,7 @@
 import { htmlToMarkdown } from './markdownUtils';
 import { latexToMathMLReport } from './latexToMathML';
 import { latexToAsciiMath } from './latexToAsciiMath';
-import { buildCopyReport, dispatchCopyReport } from './copyReport';
+import { buildCopyReport, dispatchCopyReport, WORD_FORMAT_ID } from './copyReport';
 import { findRoots, intersectingRoots, extractHit, pairClonedRoots } from './renderers/resolve';
 import type { FormatFn, FormatOutput, MathHit, ReportEntry, ReportedHit, RootMatch } from './renderers/types';
 import { getStoredFormat, getStoredFunctionalityEnabled, getStoredGeneration, onFormatChange, onFunctionalityEnabledChange } from './state';
@@ -185,10 +185,6 @@ function reportCopy(formatId: string, results: ReportEntry[]) {
     dispatchCopyReport(buildCopyReport(formatId, results));
 }
 
-function anyConverted(results: ReportEntry[]): boolean {
-    return results.some(r => r.hit !== null);
-}
-
 // ─── Markdown pipeline ──────────────────────────────────────────────────────
 
 const MARKDOWN_FORMAT_ID = 'math_paste_Markdown';
@@ -224,7 +220,8 @@ function setUpMarkdownPaste(event: ClipboardEvent) {
             return;
         }
         if (live.results.length > 0) {
-            // Equations found but none converted: fail open, but say so.
+            // Glyph-only clone and no live equation converted: there is no
+            // structure to convert, so fail open, but say so.
             reportCopy(MARKDOWN_FORMAT_ID, live.results);
             return;
         }
@@ -232,13 +229,11 @@ function setUpMarkdownPaste(event: ClipboardEvent) {
 
     if (!container.innerHTML) return;
 
+    // Markdown is also a prose conversion, so it is written even when no
+    // equation in the clone converted: unconverted roots keep their visible
+    // content (stripUnconverted) and are reported (ruling R14). With no roots
+    // at all the prose is still converted, with no report (ruling R12).
     const md = markdownFromCloneWithReport(container, selRanges);
-    if (md.results.length > 0 && !anyConverted(md.results)) {
-        reportCopy(MARKDOWN_FORMAT_ID, md.results); // fail open
-        return;
-    }
-    // No equation roots at all: still Markdown-convert the prose (ruling
-    // R12), with no report.
     if (setClipboardText(event, md.text)) reportCopy(MARKDOWN_FORMAT_ID, md.results);
 }
 
@@ -291,7 +286,6 @@ export function markdownFromCloneWithReport(container: HTMLElement, ranges: Rang
 // edge-case fallback here; verified live that it's the path that actually
 // fires for real KaTeX output.
 
-const WORD_FORMAT_ID = 'math_paste_Word';
 
 function setUpWordPaste(event: ClipboardEvent) {
     // Snapshot selection synchronously — before any DOM changes.

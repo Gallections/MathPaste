@@ -696,7 +696,7 @@ describe('copy report', () => {
         ]);
     });
 
-    for (const formatId of ['math_paste_Markdown', 'math_paste_Word', 'math_paste_AsciiMath']) {
+    for (const formatId of ['math_paste_Word', 'math_paste_AsciiMath']) {
         it(`the only root cannot be extracted (${formatId}): fails open, reports it unconverted`, async () => {
             const out = await copy(formatId, `<p>a ${unconvertible} b</p>`);
             expect(out.prevented).toBe(false);
@@ -705,6 +705,44 @@ describe('copy report', () => {
             ]);
         });
     }
+
+    // Ruling R14: Markdown is also a prose conversion — when the clone holds
+    // roots and none convert, it still writes the (R10-stripped) prose
+    // Markdown and reports them unconverted.
+    it('Markdown, clone has roots but none convert: writes stripped prose Markdown and reports', async () => {
+        const bad = `<span class="katex fail">${ann('b')}<span class="katex-html" aria-hidden="true"><span class="base"><span class="mord">SHOWN</span></span></span></span>`;
+        const out = await copy('math_paste_Markdown', `<p>a <strong>b</strong> ${bad} c</p>`, '.fail');
+        expect(out.prevented).toBe(true);
+        expect(out.plain).toBe('a **b** SHOWN c');
+        expect(reports).toEqual([
+            { formatId: 'math_paste_Markdown', total: 1, exact: 0, approx: 0, unconverted: 1, notes: [] },
+        ]);
+    });
+
+    it('Markdown, glyph-only clone and no live root converts: fails open and reports', async () => {
+        harness.resetMathpasteGlobals();
+        await harness.loadCopyAndWaitForListener('math_paste_Markdown');
+        const { katexAdapter } = await import('./renderers/adapters/katex');
+        vi.spyOn(katexAdapter, 'extract').mockReturnValue(null);
+        document.body.innerHTML = katexInline('x');
+        // Range inside the visible glyph: the clone holds text only, no root.
+        const glyph = document.querySelector('.katex-html .mord')!.firstChild as Text;
+        const range = document.createRange();
+        range.setStart(glyph, 0);
+        range.setEnd(glyph, 1);
+        const sel = window.getSelection()!;
+        sel.removeAllRanges();
+        sel.addRange(range);
+        const dt = new harness.FakeDataTransfer();
+        const event = harness.makeCopyEvent(dt);
+        document.dispatchEvent(event);
+        sel.removeAllRanges();
+
+        expect(event.defaultPrevented).toBe(false);
+        expect(reports).toEqual([
+            { formatId: 'math_paste_Markdown', total: 1, exact: 0, approx: 0, unconverted: 1, notes: [] },
+        ]);
+    });
 
     it('one exact KaTeX equation as LaTeX reports {total:1, exact:1}', async () => {
         const out = await copy('math_paste_LaTex', katexInline('x^2'));
