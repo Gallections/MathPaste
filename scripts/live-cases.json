@@ -1,0 +1,9 @@
+[
+  {
+    "name": "brilliant-katex",
+    "url": "https://brilliant.org/wiki/quadratic-formula/",
+    "select": ".katex-display:has(.mfrac)",
+    "format": "math_paste_LaTex",
+    "expectText": "frac"
+  }
+]

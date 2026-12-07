@@ -1,0 +1,81 @@
+// Real-browser harness: loads the built extension (dist/) into Chromium and
+// performs real copy events on live sites. Cases live in live-cases.json.
+import { chromium } from 'playwright';
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const dist = resolve(here, '..', 'dist');
+const cases = JSON.parse(readFileSync(join(here, 'live-cases.json'), 'utf8'));
+
+async function launch(userDataDir, headless) {
+  const args = [`--disable-extensions-except=${dist}`, `--load-extension=${dist}`];
+  const context = await chromium.launchPersistentContext(userDataDir, {
+    ...(headless ? { channel: 'chromium' } : { headless: false }),
+    args,
+  });
+  const sw =
+    context.serviceWorkers()[0] ??
+    (await context.waitForEvent('serviceworker', { timeout: 15000 }));
+  return { context, sw };
+}
+
+// Runs in the page's main world; dispatches a copy event on the selection.
+function copyInPage(selector) {
+  const el = document.querySelector(selector);
+  if (!el) return { error: `selector not found: ${selector}` };
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+  const anchor = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
+  const clipboardData = new DataTransfer();
+  anchor.dispatchEvent(
+    new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }),
+  );
+  return { text: clipboardData.getData('text/plain') };
+}
+
+const userDataDir = mkdtempSync(join(tmpdir(), 'mathpaste-live-'));
+let session;
+try {
+  try {
+    session = await launch(userDataDir, true);
+  } catch (e) {
+    console.warn(`new-headless load failed (${e.message}); retrying headed`);
+    session = await launch(mkdtempSync(join(tmpdir(), 'mathpaste-live-')), false);
+  }
+  const { context, sw } = session;
+  const results = [];
+  for (const c of cases) {
+    let ok = false;
+    let detail = '';
+    try {
+      await sw.evaluate((f) => chrome.storage.local.set({ mathpaste_format: f }), c.format);
+      const page = await context.newPage();
+      await page.goto(c.url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+      await page.waitForTimeout(6000);
+      const r = await page.evaluate(copyInPage, c.select);
+      await page.close();
+      if (r.error) detail = r.error;
+      else {
+        ok = r.text.includes(c.expectText);
+        detail = ok ? '' : `got: ${JSON.stringify(r.text.slice(0, 120))}`;
+      }
+    } catch (e) {
+      detail = e.message.split('\n')[0];
+    }
+    results.push({ name: c.name, ok, detail });
+  }
+  for (const r of results) console.log(`${r.name.padEnd(30)} ${r.ok ? 'PASS' : 'FAIL'} ${r.detail}`);
+  await context.close();
+  process.exitCode = results.every((r) => r.ok) ? 0 : 1;
+} catch (e) {
+  console.error(`live-check could not run: ${e.message}`);
+  process.exitCode = 1;
+} finally {
+  try { rmSync(userDataDir, { recursive: true, force: true }); } catch {}
+}
