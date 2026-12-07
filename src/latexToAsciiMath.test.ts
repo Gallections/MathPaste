@@ -107,15 +107,77 @@ describe('latexToAsciiMath — prefix collisions (R15)', () => {
         expect(latexToAsciiMath('a \\approxeq b')).toEqual({ text: 'a b', degraded: ['\\approxeq'] });
     });
 
+    // `\inf` is text: a bare `inf` would read as AsciiMath `in` + `f` (∈f).
     it('\\in, \\int, \\infty and \\inf stay distinct', () => {
-        expect(text('\\int_0^\\infty x \\in S, \\inf T')).toBe('int_0^oo x in S, inf T');
+        expect(text('\\int_0^\\infty x \\in S, \\inf T')).toBe('int_0^oo x in S, "inf" T');
     });
 
+    // `\leftarrow` is `larr`: `<-` is not an AsciiMath symbol.
     it('\\le / \\leq / \\leftarrow / \\left( stay distinct', () => {
-        expect(text('a \\le b \\leq c \\leftarrow d \\left( e \\right)')).toBe('a <= b <= c <- d ( e )');
+        expect(text('a \\le b \\leq c \\leftarrow d \\left( e \\right)')).toBe('a <= b <= c larr d ( e )');
     });
 
     it('hyperbolic functions still convert (formerly right only by prefix accident)', () => {
         expect(latexToAsciiMath('\\sinh x + \\cosh y + \\tanh z')).toEqual({ text: 'sinh x + cosh y + tanh z', degraded: [] });
+    });
+});
+
+// Final review: outputs that used to come out silently wrong yet were
+// reported exact. Each now converts to AsciiMath with the same meaning
+// (checked against ASCIIMathML.js's symbol table), or is reported.
+describe('latexToAsciiMath — AsciiMath meaning (final review)', () => {
+    it('escaped braces stay set braces, not parentheses', () => {
+        expect(latexToAsciiMath('\\{1,2,3\\}')).toEqual({ text: '{1,2,3}', degraded: [] });
+        expect(latexToAsciiMath('\\left\\{ x \\right\\}')).toEqual({ text: '{ x }', degraded: [] });
+        expect(latexToAsciiMath('\\lbrace a \\rbrace')).toEqual({ text: '{ a }', degraded: [] });
+        expect(latexToAsciiMath('\\{x_{1}\\}').text).toBe('{x_(1)}');
+    });
+
+    it('arrows use AsciiMath names: \\Leftarrow is lArr (<= is ≤), \\leftarrow is larr', () => {
+        expect(latexToAsciiMath('a \\Leftarrow b')).toEqual({ text: 'a lArr b', degraded: [] });
+        expect(latexToAsciiMath('a \\leftarrow b \\gets c')).toEqual({ text: 'a larr b larr c', degraded: [] });
+        expect(latexToAsciiMath('a \\Rightarrow b \\Leftrightarrow c \\leftrightarrow d'))
+            .toEqual({ text: 'a => b <=> c harr d', degraded: [] });
+    });
+
+    it('\\sup / \\inf are text, not ⊃ / ∈f', () => {
+        expect(latexToAsciiMath('\\sup_{x} f + \\inf_{y} g')).toEqual({ text: '"sup"_(x) f + "inf"_(y) g', degraded: [] });
+        expect(latexToAsciiMath('\\liminf a_n \\le \\limsup a_n').text).toBe('"liminf" a_n <= "limsup" a_n');
+        expect(latexToAsciiMath('A \\supset B').text).toBe('A sup B');
+    });
+
+    it('\\setminus is the AsciiMath name, not a lone backslash', () => {
+        expect(latexToAsciiMath('A \\setminus B')).toEqual({ text: 'A setminus B', degraded: [] });
+    });
+
+    it('\\underbrace / \\overbrace keep their labels', () => {
+        expect(latexToAsciiMath('\\underbrace{a+b}_{n}')).toEqual({ text: 'ubrace(a+b)_(n)', degraded: [] });
+        expect(latexToAsciiMath('\\overbrace{a+b}^{k}')).toEqual({ text: 'obrace(a+b)^(k)', degraded: [] });
+        expect(latexToAsciiMath('\\underbrace{x}')).toEqual({ text: 'ubrace(x)', degraded: [] });
+    });
+
+    it('escaped punctuation converts to its AsciiMath meaning', () => {
+        expect(latexToAsciiMath('\\|x\\|')).toEqual({ text: '||x||', degraded: [] });
+        expect(latexToAsciiMath('\\#S')).toEqual({ text: '#S', degraded: [] });
+        expect(latexToAsciiMath('50\\%')).toEqual({ text: '50%', degraded: [] });
+        expect(latexToAsciiMath('a \\& b')).toEqual({ text: 'a & b', degraded: [] });
+        expect(latexToAsciiMath('\\$5')).toEqual({ text: '$5', degraded: [] });
+        // AsciiMath `_` subscripts; a literal underscore must be text.
+        expect(latexToAsciiMath('a\\_b')).toEqual({ text: 'a"_"b', degraded: [] });
+    });
+
+    it('control space is a space; any other leftover \\<symbol> is dropped and reported', () => {
+        expect(latexToAsciiMath('a\\ b')).toEqual({ text: 'a b', degraded: [] });
+        expect(latexToAsciiMath('a \\\\ b')).toEqual({ text: 'a b', degraded: ['\\\\'] });
+        expect(latexToAsciiMath('a \\@ b')).toEqual({ text: 'a b', degraded: ['\\@'] });
+    });
+
+    it('\\text containing quotes uses text(…) so the quoting is not broken', () => {
+        expect(latexToAsciiMath('\\text{a "quote"}')).toEqual({ text: 'text(a "quote")', degraded: [] });
+        expect(latexToAsciiMath('\\text{plain}')).toEqual({ text: '"plain"', degraded: [] });
+    });
+
+    it('\\text with quotes and unbalanced parentheses has no faithful form: reported', () => {
+        expect(latexToAsciiMath('\\text{say "hi" :)}').degraded).toEqual(['\\text']);
     });
 });
