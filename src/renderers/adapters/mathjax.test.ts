@@ -32,6 +32,10 @@ import wikipedia from '../__fixtures__/wikipedia.html?raw';
 const PW_INLINE = 'a x^2 + b x + c = 0';
 const PW_FORMULA = 'x = \\dfrac {-b \\pm \\sqrt {b^2 - 4 a c} } {2 a}';
 const SVG_SOURCES = ['a \\ne 0', 'ax^2 + bx + c = 0', 'x = {-b \\pm \\sqrt{b^2-4ac} \\over 2a}.'];
+// Converted (approx) from the assistive MathML of the two no-TeX fixtures.
+const JB_INLINE = 'this_{is}^{inline}';
+const JB_DISPLAY = '\\int_{0}^{\\infty}\\frac{x^{3}}{e^{x}-1}\\,dx=\\frac{\\pi^{4}}{15}';
+const OPENSTAX = ['f(x)=x^{2}', 'f(x)=\\sqrt{x},', '\\mathbb{R},', '\\{x|x\\:\\text{has some property}\\}.'];
 
 beforeEach(() => {
     document.body.innerHTML = '';
@@ -109,18 +113,56 @@ describe('MathJax demo (MathJax 4, SVG)', () => {
     });
 });
 
-describe('MathJax without TeX source (until Tasks 13/14)', () => {
-    it('Jupyter Book (MathJax 3.2.2, no data-latex) → null for every container', () => {
+describe('MathJax without TeX source → approx from the assistive MathML (Task 13)', () => {
+    it('Jupyter Book (MathJax 3.2.2, no data-latex) → approx for every container', () => {
         const ms = matches(jupyterbook);
         expect(ms).toHaveLength(2);
         expect(ms.every(m => m.adapter === mathjaxAdapter)).toBe(true);
-        expect(ms.map(extractHit)).toEqual([null, null]);
+        const hits = ms.map(m => extractHit(m)!);
+        expect(hits.map(h => h.latex)).toEqual([JB_INLINE, JB_DISPLAY]);
+        expect(hits.map(h => h.isBlock)).toEqual([false, true]);
+        expect(hits.every(h => h.fidelity === 'approx' && h.adapter === 'mathjax')).toBe(true);
+        expect(hits.every(h => h.notes.join('|') === 'converted from MathML')).toBe(true);
     });
 
-    it('OpenStax (MathJax 4, MathML input) → null for every container', () => {
+    it('OpenStax (MathJax 4, MathML input) → approx for every container, mathml = MathJax\'s assistive <math>', () => {
         const ms = matches(openstax);
         expect(ms).toHaveLength(4);
-        expect(ms.map(extractHit)).toEqual([null, null, null, null]);
+        const hits = ms.map(m => extractHit(m)!);
+        expect(hits.map(h => h.latex)).toEqual(OPENSTAX);
+        expect(hits.map(h => h.isBlock)).toEqual([false, false, false, true]);
+        hits.forEach((h, i) => {
+            expect(h).toMatchObject({ fidelity: 'approx', adapter: 'mathjax', notes: ['converted from MathML'] });
+            expect(h.mathml).toBe(ms[i].root.querySelector('mjx-assistive-mml > math'));
+        });
+    });
+
+    it('the converter reads only the semantics tree, never the annotation-xml (OpenStax)', () => {
+        const ms = matches(openstax);
+        expect(ms[2].root.querySelector('annotation-xml')).not.toBeNull();
+        expect(extractHit(ms[2])!.latex).toBe('\\mathbb{R},');
+    });
+
+    it('one note per degraded element', () => {
+        const el = htmlToElement('<mjx-container><mjx-math>x</mjx-math><mjx-assistive-mml><math>'
+            + '<menclose notation="box"><mi>x</mi></menclose><mo>+</mo><merror><mi>y</mi></merror><menclose><mi>z</mi></menclose>'
+            + '</math></mjx-assistive-mml></mjx-container>');
+        expect(mathjaxAdapter.extract(el)).toMatchObject({
+            latex: 'x+yz',
+            fidelity: 'approx',
+            notes: ['converted from MathML', 'uses unsupported MathML `menclose`', 'uses unsupported MathML `merror`'],
+        });
+    });
+
+    it('exact steps still win over the converter', () => {
+        const el = htmlToElement('<mjx-container><mjx-math data-latex="x^2">x</mjx-math>'
+            + '<mjx-assistive-mml><math><msup><mi>x</mi><mn>2</mn></msup></math></mjx-assistive-mml></mjx-container>');
+        expect(mathjaxAdapter.extract(el)).toMatchObject({ latex: 'x^2', fidelity: 'exact', notes: [] });
+    });
+
+    it('an assistive <math> that converts to nothing → null', () => {
+        const el = htmlToElement('<mjx-container><mjx-math></mjx-math><mjx-assistive-mml><math><mo>⁡</mo></math></mjx-assistive-mml></mjx-container>');
+        expect(mathjaxAdapter.extract(el)).toBeNull();
     });
 
     it('never falls back to a visual rebuild (no katexHtmlToLatex junk)', () => {
@@ -146,13 +188,22 @@ describe('mathjaxAdapter.extract ladder', () => {
     it('data-latex="" is treated as absent (Review Focus 4)', () => {
         const el = htmlToElement('<mjx-container><mjx-math data-latex=""><mjx-mi data-latex="x">x</mjx-mi></mjx-math></mjx-container>');
         expect(mathjaxAdapter.extract(el)).toBeNull();
-        const blank = htmlToElement('<mjx-container><svg><g data-latex="   "><g data-latex="y"></g></g></svg></mjx-container>');
+        const blank = htmlToElement('<mjx-container><svg><g data-mml-node="math" data-latex="   "><g data-mml-node="math" data-latex="y"></g></g></svg></mjx-container>');
         expect(mathjaxAdapter.extract(blank)).toBeNull();
     });
 
     it('a blank top-level in one <svg> does not hide a non-empty one in the next', () => {
-        const el = htmlToElement('<mjx-container><svg><g data-latex=""></g></svg><svg><g data-latex="z"></g></svg></mjx-container>');
+        const el = htmlToElement('<mjx-container><svg><g data-mml-node="math" data-latex=""></g></svg><svg><g data-mml-node="math" data-latex="z"></g></svg></mjx-container>');
         expect(mathjaxAdapter.extract(el)!.latex).toBe('z');
+    });
+
+    it('SVG: only a g[data-mml-node="math"] is a top level — an inner node\'s sub-expression never is (Task 11 review)', () => {
+        // A sub-expression <g> with no math-node ancestor (e.g. the math node lacks data-latex).
+        const el = htmlToElement('<mjx-container><svg><g data-mml-node="math"><g data-mml-node="mi" data-latex="a">'
+            + '</g></g></svg></mjx-container>');
+        expect(mathjaxAdapter.extract(el)).toBeNull();
+        const ok = htmlToElement('<mjx-container><svg><g data-mml-node="math" data-latex="a+b"><g data-mml-node="mi" data-latex="a"></g></g></svg></mjx-container>');
+        expect(mathjaxAdapter.extract(ok)!.latex).toBe('a+b');
     });
 
     it('empty annotation falls through to data-latex', () => {
@@ -223,18 +274,54 @@ describe('copy pipeline', () => {
         expect(out.html).not.toContain('<svg');
     });
 
-    it('Jupyter Book: nothing converted → native copy stands, all counted unconverted', async () => {
+    /** Copies `html` in `format`, returning the clipboard output and the one copy report. */
+    async function copyWithReport(format: string, html: string) {
         const reports: CopyReport[] = [];
         const onReport = (e: Event) => reports.push((e as CustomEvent<CopyReport>).detail);
         window.addEventListener('mathpaste:copy-report', onReport);
         try {
-            const out = await copyWith('math_paste_LaTex', jupyterbook);
-            expect(out.prevented).toBe(false);
+            const out = await copyWith(format, html);
             expect(reports).toHaveLength(1);
-            expect(reports[0]).toMatchObject({ total: 2, exact: 0, approx: 0, unconverted: 2 });
+            return { out, report: reports[0] };
         } finally {
             window.removeEventListener('mathpaste:copy-report', onReport);
         }
+    }
+
+    it('Jupyter Book LaTeX copy: both equations converted, counted approx with the converter note', async () => {
+        const { out, report } = await copyWithReport('math_paste_LaTex', jupyterbook);
+        expect(out.prevented).toBe(true);
+        expect(out.plain).toContain(JB_INLINE);
+        expect(out.plain.split(JB_DISPLAY).length - 1).toBe(1);
+        expect(out.plain).not.toContain('mjx-');
+        expect(report).toMatchObject({ total: 2, exact: 0, approx: 2, unconverted: 0, notes: ['converted from MathML'] });
+    });
+
+    it('Jupyter Book Markdown copy (Task 11 review): the display equation is no longer dropped', async () => {
+        const { out, report } = await copyWithReport('math_paste_Markdown', jupyterbook);
+        expect(out.prevented).toBe(true);
+        expect(out.plain).toContain(`$${JB_INLINE}$`);
+        expect(out.plain).toContain(`$$${JB_DISPLAY}$$`);
+        expect(out.plain).not.toContain('MJX-');
+        expect(out.plain).not.toContain('mjx-');
+        expect(report).toMatchObject({ total: 2, approx: 2, unconverted: 0 });
+    });
+
+    it('OpenStax LaTeX copy: every equation converted, approx', async () => {
+        const { out, report } = await copyWithReport('math_paste_LaTex', openstax);
+        expect(out.prevented).toBe(true);
+        for (const s of OPENSTAX) expect(out.plain).toContain(s);
+        expect(report).toMatchObject({ total: 4, exact: 0, approx: 4, unconverted: 0, notes: ['converted from MathML'] });
+    });
+
+    it('OpenStax Word copy uses the assistive <math> and the Word report counts it exact (R4)', async () => {
+        const { out, report } = await copyWithReport('math_paste_Word', openstax);
+        expect(out.prevented).toBe(true);
+        expect(out.html.split('<math').length - 1).toBe(4);
+        expect(out.html).toContain('has some property');
+        expect(out.html).not.toContain('mjx-container');
+        expect(out.html).not.toContain('mjx-c');
+        expect(report).toMatchObject({ formatId: 'math_paste_Word', total: 4, exact: 4, approx: 0, unconverted: 0, notes: [] });
     });
 
     // Carried from Task 9's review: in the clone, the lone visible

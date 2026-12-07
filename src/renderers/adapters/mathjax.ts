@@ -1,10 +1,11 @@
 import type { MathHit, RendererAdapter } from '../types';
+import { conversionNotes, mathmlToLatex } from '../../mathmlToLatex';
 
 const TEX_ANNOTATION = 'annotation[encoding="application/x-tex"]';
 // MathJax 4 (TeX input) keeps the original source on the top node of its
-// output tree: CHTML's <mjx-math>, or the first <g> inside each SVG. Inner
-// nodes carry sub-expressions and are skipped.
-const DATA_LATEX = 'mjx-math[data-latex], svg g[data-latex]';
+// output tree: CHTML's <mjx-math>, or the math node (<g data-mml-node="math">)
+// inside each SVG. Inner nodes carry sub-expressions and are never used.
+const DATA_LATEX = 'mjx-math[data-latex], svg g[data-mml-node="math"][data-latex]';
 
 /** The `<math>` holding `start`, stopping at `root`. */
 function mathAncestor(start: Element, root: Element): Element | undefined {
@@ -36,22 +37,24 @@ function isBlock(root: Element): boolean {
     return root.querySelector('math[display="block"]') !== null;
 }
 
-function hit(root: Element, latex: string, mathml: Element | undefined): MathHit {
+function hit(root: Element, latex: string, mathml: Element | undefined, approxNotes?: string[]): MathHit {
     return {
         root,
         companions: [],
         latex,
         isBlock: isBlock(root),
-        fidelity: 'exact',
+        fidelity: approxNotes ? 'approx' : 'exact',
         adapter: 'mathjax',
         ...(mathml ? { mathml } : {}),
-        notes: [],
+        notes: approxNotes ?? [],
     };
 }
 
 /**
  * MathJax 3/4 (`mjx-container`): a TeX annotation in the MathML, else the
- * top-level `data-latex` (MathJax 4, TeX input). Anything else yields null —
+ * top-level `data-latex` (MathJax 4, TeX input), else an approximate
+ * conversion of MathJax's assistive `<math>` (which stays the hit's `mathml`,
+ * so Word still pastes MathJax's own tree). Anything else yields null —
  * MathJax's rendered layout is never rebuilt into LaTeX.
  */
 function extract(root: Element): MathHit | null {
@@ -61,7 +64,11 @@ function extract(root: Element): MathHit | null {
     if (annotation && annotated) return hit(root, annotated, mathAncestor(annotation, root) ?? assistive);
 
     const tex = topLevelLatex(root);
-    return tex ? hit(root, tex, assistive) : null;
+    if (tex) return hit(root, tex, assistive);
+
+    if (!assistive) return null;
+    const { latex, degraded } = mathmlToLatex(assistive);
+    return latex ? hit(root, latex, assistive, conversionNotes(degraded)) : null;
 }
 
 export const mathjaxAdapter: RendererAdapter = {

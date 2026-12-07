@@ -6,6 +6,7 @@ import { htmlToElement } from '../../testHelpers/katexFixtures';
 import arxiv from '../__fixtures__/arxiv.html?raw';
 import nlab from '../__fixtures__/nlab.html?raw';
 import github from '../__fixtures__/github.html?raw';
+import googleXpm from '../__fixtures__/google-xpm.html?raw';
 
 beforeEach(() => {
     document.body.innerHTML = '';
@@ -126,14 +127,16 @@ describe('GitHub fixture', () => {
 });
 
 describe('ladder', () => {
-    it('Google-style math with only text/plain annotation → null', () => {
-        const m = htmlToElement('<math><semantics><mi>x</mi><annotation encoding="text/plain">x</annotation></semantics></math>');
-        expect(mathmlAdapter.extract(m)).toBeNull();
+    it('Google\'s hidden spoken <math> is never a mathml root, so it is never converted', () => {
+        document.body.innerHTML = googleXpm;
+        expect(document.querySelectorAll('[data-xpm-copy-root] math').length).toBeGreaterThan(0);
+        expect(findRoots(document.body).filter(m => m.adapter === mathmlAdapter)).toEqual([]);
     });
 
-    it('alttext only counts when TeX-looking', () => {
+    it('alttext only counts when TeX-looking (otherwise the tree is converted, approx)', () => {
         expect(mathmlAdapter.extract(htmlToElement('<math alttext="x^2"><mi>x</mi></math>'))!.latex).toBe('x^2');
-        expect(mathmlAdapter.extract(htmlToElement('<math alttext="x squared"><mi>x</mi></math>'))).toBeNull();
+        expect(mathmlAdapter.extract(htmlToElement('<math alttext="x squared"><msup><mi>x</mi><mn>2</mn></msup></math>')))
+            .toMatchObject({ latex: 'x^{2}', fidelity: 'approx' });
     });
 
     it('extract works on a raw <math> without rootOf and sets mathml', () => {
@@ -146,6 +149,58 @@ describe('ladder', () => {
     it('annotation shell without a presentation tree does not claim mathml', () => {
         const m = htmlToElement('<math><semantics><annotation encoding="application/x-tex">q</annotation></semantics></math>');
         expect(mathmlAdapter.extract(m)!.mathml).toBeUndefined();
+    });
+});
+
+describe('MathML → LaTeX route (approx, Task 13)', () => {
+    it('a MathML-only <math> converts: approx, converter note, the page tree as mathml', () => {
+        const m = htmlToElement('<math display="block"><semantics><mrow><mfrac><mi>a</mi><mi>b</mi></mfrac></mrow>'
+            + '<annotation encoding="text/plain">a over b</annotation></semantics></math>');
+        const h = mathmlAdapter.extract(m)!;
+        expect(h).toMatchObject({
+            root: m, latex: '\\frac{a}{b}', isBlock: true, fidelity: 'approx', adapter: 'mathml',
+            notes: ['converted from MathML'],
+        });
+        expect(h.mathml).toBe(m);
+    });
+
+    it('degraded elements add one note each', () => {
+        const h = mathmlAdapter.extract(htmlToElement('<math><menclose><mi>x</mi></menclose><mmultiscripts><mi>F</mi></mmultiscripts></math>'))!;
+        expect(h.notes).toEqual([
+            'converted from MathML', 'uses unsupported MathML `menclose`', 'uses unsupported MathML `mmultiscripts`',
+        ]);
+    });
+
+    it('an annotation-only shell without TeX is never converted → null', () => {
+        expect(mathmlAdapter.extract(htmlToElement('<math><semantics><annotation encoding="text/plain">x</annotation></semantics></math>'))).toBeNull();
+        expect(mathmlAdapter.extract(htmlToElement('<math></math>'))).toBeNull();
+    });
+
+    it('a tree that converts to nothing → null', () => {
+        expect(mathmlAdapter.extract(htmlToElement('<math><mrow><mo>⁡</mo></mrow></math>'))).toBeNull();
+    });
+
+    it('exact sources still win', () => {
+        const m = htmlToElement('<math><semantics><mi>x</mi><annotation encoding="application/x-tex">y</annotation></semantics></math>');
+        expect(mathmlAdapter.extract(m)).toMatchObject({ latex: 'y', fidelity: 'exact', notes: [] });
+    });
+
+    it('a LaTeXML equation table whose cells lack TeX converts each cell (approx)', () => {
+        const t = htmlToElement('<table class="ltx_equationgroup ltx_eqn_table"><tbody>'
+            + '<tr><td class="ltx_eqn_cell"><math><mi>a</mi></math></td><td class="ltx_eqn_cell"><math alttext="=b"><mo>=</mo><mi>b</mi></math></td>'
+            + '<td class="ltx_eqn_eqno"><span>(1)</span></td></tr>'
+            + '<tr><td class="ltx_eqn_cell"><math alttext="c"><mi>c</mi></math></td><td class="ltx_eqn_cell"><math alttext="=d^2"><mo>=</mo><mi>d</mi></math></td></tr>'
+            + '</tbody></table>');
+        expect(mathmlAdapter.extract(t)).toMatchObject({
+            latex: '\\begin{aligned} a & =b \\\\ c & =d^2 \\end{aligned}',
+            isBlock: true, fidelity: 'approx', notes: ['converted from MathML'],
+        });
+    });
+
+    it('a fully-TeX equation table stays exact', () => {
+        const t = htmlToElement('<table class="ltx_equation ltx_eqn_table"><tbody><tr><td class="ltx_eqn_cell">'
+            + '<math alttext="a^2"><msup><mi>a</mi><mn>2</mn></msup></math></td></tr></tbody></table>');
+        expect(mathmlAdapter.extract(t)).toMatchObject({ latex: 'a^2', fidelity: 'exact', notes: [] });
     });
 });
 

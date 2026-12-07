@@ -41,5 +41,12 @@
     "select": "dd > mjx-container",
     "format": "math_paste_LaTex",
     "expectText": "\\dfrac"
+  },
+  {
+    "name": "jupyterbook-mathjax3-approx",
+    "url": "https://jupyterbook.org/en/stable/content/math.html",
+    "select": "div.math > mjx-container",
+    "format": "math_paste_LaTex",
+    "expectText": "\\frac{x^{3}}{e^{x}-1}"
   }
 ]

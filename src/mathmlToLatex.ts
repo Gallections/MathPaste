@@ -368,6 +368,14 @@ function convert(el: Element, ctx: Ctx): string {
     }
 }
 
+/** Note every converted hit carries. */
+export const CONVERTED_NOTE = 'converted from MathML';
+
+/** A converted hit's notes: the converter note, then one per degraded element. */
+export function conversionNotes(degraded: string[]): string[] {
+    return [CONVERTED_NOTE, ...degraded.map(name => `uses unsupported MathML \`${name}\``)];
+}
+
 /** Approximate LaTeX for a presentation-MathML element (usually `<math>`). */
 export function mathmlToLatex(math: Element): MathmlLatex {
     const ctx: Ctx = { degraded: [], variant: null };

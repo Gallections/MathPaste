@@ -45,7 +45,8 @@ function extract(el: Element): MathHit | null {
     const root = rootOf(math) ?? math;
     const latex = sourceOf(math);
     if (!latex) {
-        // Unusable data-mw: whatever the MathML itself says (annotation/data-latex/alttext), on our root.
+        // Unusable data-mw: whatever the MathML itself says (annotation/data-latex/alttext,
+        // else its approx MathML → LaTeX conversion), on our root.
         const fallback = mathmlAdapter.extract(math);
         return fallback ? { ...fallback, root, companions: [] } : null;
     }

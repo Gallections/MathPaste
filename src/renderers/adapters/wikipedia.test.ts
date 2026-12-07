@@ -125,11 +125,27 @@ describe('bad data-mw never throws (Review Focus 4)', () => {
         ['non-string extsrc', `data-mw='{"body":{"extsrc":5}}'`],
         ['blank extsrc', `data-mw='{"body":{"extsrc":"  \\n "}}'`],
         ['empty attribute', `data-mw=""`],
-    ])('%s → no throw, no result when the MathML has no TeX', (_n, attr) => {
+    ])('%s → no throw; a MathML tree without TeX converts approx (Task 13)', (_n, attr) => {
         const ms = matches(wrap(attr));
         expect(ms).toHaveLength(1);
         expect(() => extractHit(ms[0])).not.toThrow();
+        const hit = wikipediaAdapter.extract(ms[0].root)!;
+        expect(hit).toMatchObject({ latex: 'x', root: ms[0].root, companions: [], fidelity: 'approx', notes: ['converted from MathML'] });
+        expect(hit.mathml).toBe(ms[0].root.querySelector('math'));
+    });
+
+    it('bad data-mw and an empty <math> → null', () => {
+        const ms = matches(wrap('data-mw="{not json"', ''));
         expect(wikipediaAdapter.extract(ms[0].root)).toBeNull();
+    });
+
+    it('the real fixture with every data-mw broken → approx from its MathML', () => {
+        document.body.innerHTML = fixture;
+        for (const m of Array.from(document.querySelectorAll('math[data-mw]'))) m.setAttribute('data-mw', '{broken');
+        const hits = findRoots(document.body).map(m => extractHit(m)!);
+        expect(hits).toHaveLength(FORMULAS);
+        expect(hits.every(h => h.fidelity === 'approx' && h.notes[0] === 'converted from MathML')).toBe(true);
+        expect(hits.map(h => h.latex)).toContain('x=\\frac{-b\\pm\\sqrt{b^{2}-4ac}}{2a},');
     });
 
     it('falls back to the MathML adapter (annotation) and keeps our root', () => {

@@ -1,4 +1,5 @@
-import type { MathHit, RendererAdapter } from '../types';
+import type { Fidelity, MathHit, RendererAdapter } from '../types';
+import { conversionNotes, mathmlToLatex } from '../../mathmlToLatex';
 
 const TEX_ANNOTATION = 'annotation[encoding="application/x-tex"]';
 
@@ -49,37 +50,56 @@ function hasMathTree(math: Element): boolean {
     return Array.from(math.querySelectorAll('*')).some(e => !NON_CONTENT.has(e.localName) && !e.closest('annotation, annotation-xml'));
 }
 
-function makeHit(root: Element, latex: string, isBlock: boolean, math?: Element): MathHit {
+interface Source {
+    latex: string;
+    fidelity: Fidelity;
+    notes: string[];
+}
+
+/**
+ * LaTeX for one `<math>`: its exact TeX source, else (only for a real
+ * presentation tree, never an annotation shell) the approximate MathML → LaTeX
+ * conversion; null when neither yields anything.
+ */
+function mathSource(math: Element): Source | null {
+    const exact = mathLatex(math);
+    if (exact) return { latex: exact, fidelity: 'exact', notes: [] };
+    if (!hasMathTree(math)) return null;
+    const { latex, degraded } = mathmlToLatex(math);
+    return latex ? { latex, fidelity: 'approx', notes: conversionNotes(degraded) } : null;
+}
+
+function makeHit(root: Element, src: Source, isBlock: boolean, math?: Element): MathHit {
     return {
         root,
         companions: [],
-        latex,
+        latex: src.latex,
         isBlock,
-        fidelity: 'exact',
+        fidelity: src.fidelity,
         adapter: 'mathml',
         ...(math && hasMathTree(math) ? { mathml: math } : {}),
-        notes: [],
+        notes: src.notes,
     };
 }
 
 /**
- * Rows of a LaTeXML equation table as arrays of cell LaTeX, or null when any
- * math in it cannot be paired to a cell with exactly one TeX source
+ * Rows of a LaTeXML equation table as arrays of cell sources, or null when any
+ * math in it cannot be paired to a cell with exactly one source
  * (equation-number cells are skipped).
  */
-function tableRows(table: Element): { rows: string[][]; maths: Element[] } | null {
-    const rows: string[][] = [];
+function tableRows(table: Element): { rows: Source[][]; maths: Element[] } | null {
+    const rows: Source[][] = [];
     const maths: Element[] = [];
     for (const tr of Array.from(table.querySelectorAll('tr'))) {
-        const cells: string[] = [];
+        const cells: Source[] = [];
         for (const td of Array.from(tr.children)) {
             if (td.localName !== 'td' || td.classList.contains('ltx_eqn_eqno')) continue;
             const inCell = Array.from(td.querySelectorAll('math'));
             if (inCell.length === 0) continue;
             if (inCell.length > 1) return null;
-            const latex = mathLatex(inCell[0]);
-            if (!latex) return null;
-            cells.push(latex);
+            const src = mathSource(inCell[0]);
+            if (!src) return null;
+            cells.push(src);
             maths.push(inCell[0]);
         }
         if (cells.length) rows.push(cells);
@@ -94,23 +114,29 @@ function extractTable(table: Element): MathHit | null {
     const parsed = tableRows(table);
     if (!parsed) return null;
     const { rows, maths } = parsed;
+    const cells = rows.flat();
     const single = rows.length === 1 && rows[0].length === 1;
     const latex = single
-        ? rows[0][0]
-        : `\\begin{aligned} ${rows.map(r => r.join(' & ')).join(' \\\\ ')} \\end{aligned}`;
-    return makeHit(table, latex, true, maths.length === 1 ? maths[0] : undefined);
+        ? cells[0].latex
+        : `\\begin{aligned} ${rows.map(r => r.map(c => c.latex).join(' & ')).join(' \\\\ ')} \\end{aligned}`;
+    const src: Source = {
+        latex,
+        fidelity: cells.some(c => c.fidelity === 'approx') ? 'approx' : 'exact',
+        notes: Array.from(new Set(cells.flatMap(c => c.notes))),
+    };
+    return makeHit(table, src, true, maths.length === 1 ? maths[0] : undefined);
 }
 
 function extract(root: Element): MathHit | null {
     if (root.matches(EQUATION_TABLE)) return extractTable(root);
     const math = isMath(root) ? root : root.querySelector('math');
     if (!math) return null;
-    const latex = mathLatex(math);
-    if (!latex) return null;
+    const src = mathSource(math);
+    if (!src) return null;
     const isBlock = math.getAttribute('display') === 'block'
         || root.matches('math-renderer.js-display-math')
         || math.closest('math-renderer.js-display-math') !== null;
-    return makeHit(root, latex, isBlock, math);
+    return makeHit(root, src, isBlock, math);
 }
 
 export const mathmlAdapter: RendererAdapter = {
