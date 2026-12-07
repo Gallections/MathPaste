@@ -1,0 +1,112 @@
+<p dir="auto"><em>Linear regression</em> is both the simplest
+and most popular among the standard tools
+for tackling regression problems.
+Dating back to the dawn of the 19th century :cite:<code>Legendre.1805,Gauss.1809</code>,
+linear regression flows from a few simple assumptions.
+First, we assume that the relationship
+between features <math-renderer class="js-inline-math" style="display: inline-block" data-run-id="5432c3e8999c16ae4f5a1f53d20152f5" data-catalyst=""><math xmlns="http://www.w3.org/1998/Math/MathML" data-latex="\mathbf{x}">
+  <mrow data-mjx-texclass="ORD" data-latex="\mathbf{x}">
+    <mi mathvariant="bold" data-latex="x">x</mi>
+  </mrow>
+</math></math-renderer> and target <math-renderer class="js-inline-math" style="display: inline-block" data-run-id="5432c3e8999c16ae4f5a1f53d20152f5" data-catalyst=""><math xmlns="http://www.w3.org/1998/Math/MathML" data-latex="y">
+  <mi data-latex="y">y</mi>
+</math></math-renderer>
+is approximately linear,
+i.e., that the conditional mean <math-renderer class="js-inline-math" style="display: inline-block" data-run-id="5432c3e8999c16ae4f5a1f53d20152f5" data-catalyst=""><math xmlns="http://www.w3.org/1998/Math/MathML" data-latex="E[Y \mid X=\mathbf{x}]">
+  <mi data-latex="E">E</mi>
+  <mo data-latex="[" stretchy="false">[</mo>
+  <mi data-latex="Y">Y</mi>
+  <mo data-latex="\mid">∣</mo>
+  <mi data-latex="X">X</mi>
+  <mo data-latex="=">=</mo>
+  <mrow data-mjx-texclass="ORD" data-latex="\mathbf{x}">
+    <mi mathvariant="bold" data-latex="x">x</mi>
+  </mrow>
+  <mo data-latex="]" stretchy="false">]</mo>
+</math></math-renderer>
+can be expressed as a weighted sum
+of the features <math-renderer class="js-inline-math" style="display: inline-block" data-run-id="5432c3e8999c16ae4f5a1f53d20152f5" data-catalyst=""><math xmlns="http://www.w3.org/1998/Math/MathML" data-latex="\mathbf{x}">
+  <mrow data-mjx-texclass="ORD" data-latex="\mathbf{x}">
+    <mi mathvariant="bold" data-latex="x">x</mi>
+  </mrow>
+</math></math-renderer>.
+This setup allows that the target value
+may still deviate from its expected value
+on account of observation noise.
+Next, we can impose the assumption that any such noise
+is well behaved, following a Gaussian distribution.
+Typically, we will use <math-renderer class="js-inline-math" style="display: inline-block" data-run-id="5432c3e8999c16ae4f5a1f53d20152f5" data-catalyst=""><math xmlns="http://www.w3.org/1998/Math/MathML" data-latex="n">
+  <mi data-latex="n">n</mi>
+</math></math-renderer> to denote
+the number of examples in our dataset.
+We use superscripts to enumerate samples and targets,
+and subscripts to index coordinates.
+More concretely,
+<math-renderer class="js-inline-math" style="display: inline-block" data-run-id="5432c3e8999c16ae4f5a1f53d20152f5" data-catalyst=""><math xmlns="http://www.w3.org/1998/Math/MathML" data-latex="\mathbf{x}^{(i)}">
+  <msup data-latex="\mathbf{x}^{(i)}">
+    <mrow data-mjx-texclass="ORD" data-latex="\mathbf{x}">
+      <mi mathvariant="bold" data-latex="x">x</mi>
+    </mrow>
+    <mrow data-mjx-texclass="ORD" data-latex="{(i)}">
+      <mo data-latex="(" stretchy="false">(</mo>
+      <mi data-latex="i">i</mi>
+      <mo data-latex=")" stretchy="false">)</mo>
+    </mrow>
+  </msup>
+</math></math-renderer> denotes the <math-renderer class="js-inline-math" style="display: inline-block" data-run-id="5432c3e8999c16ae4f5a1f53d20152f5" data-catalyst=""><math xmlns="http://www.w3.org/1998/Math/MathML" data-latex="i^{\textrm{th}}">
+  <msup data-latex="i^{\textrm{th}}">
+    <mi data-latex="i">i</mi>
+    <mrow data-mjx-texclass="ORD" data-latex="{\textrm{th}}">
+      <mtext data-latex="\textrm{th}">th</mtext>
+    </mrow>
+  </msup>
+</math></math-renderer> sample
+and <math-renderer class="js-inline-math" style="display: inline-block" data-run-id="5432c3e8999c16ae4f5a1f53d20152f5" data-catalyst=""><math xmlns="http://www.w3.org/1998/Math/MathML" data-latex="x_j^{(i)}">
+  <msubsup data-latex="x_j^{(i)}">
+    <mi data-latex="x">x</mi>
+    <mi data-latex="j">j</mi>
+    <mrow data-mjx-texclass="ORD" data-latex="{(i)}">
+      <mo data-latex="(" stretchy="false">(</mo>
+      <mi data-latex="i">i</mi>
+      <mo data-latex=")" stretchy="false">)</mo>
+    </mrow>
+  </msubsup>
+</math></math-renderer> denotes its <math-renderer class="js-inline-math" style="display: inline-block" data-run-id="5432c3e8999c16ae4f5a1f53d20152f5" data-catalyst=""><math xmlns="http://www.w3.org/1998/Math/MathML" data-latex="j^{\textrm{th}}">
+  <msup data-latex="j^{\textrm{th}}">
+    <mi data-latex="j">j</mi>
+    <mrow data-mjx-texclass="ORD" data-latex="{\textrm{th}}">
+      <mtext data-latex="\textrm{th}">th</mtext>
+    </mrow>
+  </msup>
+</math></math-renderer> coordinate.</p>
+<p dir="auto"><math-renderer class="js-display-math" style="display: block" data-run-id="5432c3e8999c16ae4f5a1f53d20152f5" data-catalyst=""><math xmlns="http://www.w3.org/1998/Math/MathML" data-latex="\hat{y} = w_1  x_1 + \cdots + w_d  x_d + b." display="block">
+  <mrow data-mjx-texclass="ORD" data-latex="\hat{y}">
+    <mover>
+      <mi data-latex="y">y</mi>
+      <mo stretchy="false">^</mo>
+    </mover>
+  </mrow>
+  <mo data-latex="=">=</mo>
+  <msub data-latex="w_1">
+    <mi data-latex="w">w</mi>
+    <mn data-latex="1">1</mn>
+  </msub>
+  <msub data-latex="x_1">
+    <mi data-latex="x">x</mi>
+    <mn data-latex="1">1</mn>
+  </msub>
+  <mo data-latex="+">+</mo>
+  <mo data-latex="\cdots">⋯</mo>
+  <mo data-latex="+">+</mo>
+  <msub data-latex="w_d">
+    <mi data-latex="w">w</mi>
+    <mi data-latex="d">d</mi>
+  </msub>
+  <msub data-latex="x_d">
+    <mi data-latex="x">x</mi>
+    <mi data-latex="d">d</mi>
+  </msub>
+  <mo data-latex="+">+</mo>
+  <mi data-latex="b">b</mi>
+  <mo data-latex=".">.</mo>
+</math></math-renderer></p>

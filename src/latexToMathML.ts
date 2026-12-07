@@ -11,7 +11,10 @@
 // operators and relations, big operators with limits, accents, and \text.
 // Anything unrecognized degrades gracefully (inlines a command's argument,
 // or drops it) rather than failing outright — same philosophy as the
-// existing LaTeX → AsciiMath converter in copy.ts.
+// LaTeX → AsciiMath converter (latexToAsciiMath.ts). What was degraded is
+// reported via latexToMathMLReport.
+
+import { PRESENTATIONAL_NOOPS } from './presentationalCommands';
 
 type TokenType = "cmd" | "lbrace" | "rbrace" | "lbracket" | "rbracket" | "sup" | "sub" | "char";
 interface Token { type: TokenType; value: string; }
@@ -88,6 +91,20 @@ interface Atom { xml: string; naryChar?: string; }
 class Parser {
     private tokens: Token[];
     private pos = 0;
+    /** Constructs dropped or degraded, de-duplicated in first-seen order. */
+    readonly degraded = new Set<string>();
+    /** Open `\begin…\end` nesting; row breaks inside are covered by the environment's own note. */
+    private envDepth = 0;
+
+    /**
+     * Whether dropping unrecognised command `name` loses meaning worth
+     * reporting: not presentational no-ops, not `\ ` spacing, and not `\\`
+     * inside an environment (already reported as `\begin{…}`).
+     */
+    private isReportable(name: string): boolean {
+        if (PRESENTATIONAL_NOOPS.has(name) || /^\s$/.test(name)) return false;
+        return !(name === "\\" && this.envDepth > 0);
+    }
 
     constructor(tokens: Token[]) {
         this.tokens = tokens;
@@ -96,12 +113,17 @@ class Parser {
     private peek(): Token | undefined { return this.tokens[this.pos]; }
     private next(): Token | undefined { return this.tokens[this.pos++]; }
 
-    /** A full sequence of atoms (with their scripts applied), until a closing brace/bracket or end of input. */
+    /**
+     * A full sequence of atoms (with their scripts applied), until a closing
+     * brace or end of input. Square brackets are ordinary delimiters here —
+     * only `\sqrt[…]` reads them as an optional argument (it scans to the `]`
+     * itself) — so a `]` must not end the sequence.
+     */
     parseSequence(): string {
         const parts: string[] = [];
         while (this.pos < this.tokens.length) {
             const tok = this.peek()!;
-            if (tok.type === "rbrace" || tok.type === "rbracket") break;
+            if (tok.type === "rbrace") break;
 
             if (tok.type === "char" && /[0-9]/.test(tok.value)) {
                 let digits = "";
@@ -154,6 +176,11 @@ class Parser {
     private applyScripts(atom: Atom): string {
         let sup: string | null = null;
         let sub: string | null = null;
+        // `\limits` / `\nolimits` only choose where the scripts go; skip them
+        // so the scripts still attach to the operator before them.
+        while (this.peek()?.type === "cmd" && (this.peek()!.value === "limits" || this.peek()!.value === "nolimits")) {
+            this.next();
+        }
         while (this.peek()?.type === "sup" || this.peek()?.type === "sub") {
             const t = this.next()!;
             if (t.type === "sup") sup = this.parseArg();
@@ -195,6 +222,11 @@ class Parser {
             return { xml: `<mo>${escapeXml(v)}</mo>` };
         }
 
+        if (tok.type === "lbracket" || tok.type === "rbracket") {
+            this.next();
+            return { xml: `<mo>${tok.value}</mo>` };
+        }
+
         // tok.type === "cmd"
         this.next();
         return this.parseCommand(tok.value);
@@ -230,6 +262,7 @@ class Parser {
         }
         // Font-styling commands: best-effort — keep the content, drop the styling.
         if (name === "mathbf" || name === "mathcal" || name === "mathbb" || name === "boldsymbol") {
+            this.degraded.add(`\\${name}`);
             return { xml: this.parseArg() };
         }
         if (name in ACCENT_CHAR) {
@@ -239,6 +272,9 @@ class Parser {
         if (name === "left" || name === "right") {
             const d = this.next();
             if (!d) return { xml: "" };
+            if (d.type === "cmd" && !(d.value in SYMBOLS) && /^[a-zA-Z]/.test(d.value)) {
+                this.degraded.add(`\\${d.value}`); // named delimiter we can't map
+            }
             const raw = d.type === "cmd" ? (SYMBOLS[d.value] ?? d.value) : d.value;
             if (raw === ".") return { xml: "" }; // invisible delimiter
             return { xml: `<mo>${escapeXml(raw)}</mo>` };
@@ -250,15 +286,19 @@ class Parser {
             // best-effort flat sequence.
             if (this.peek()?.type === "lbrace") {
                 this.next();
-                while (this.pos < this.tokens.length && this.peek()!.type !== "rbrace") this.next();
+                let env = "";
+                while (this.pos < this.tokens.length && this.peek()!.type !== "rbrace") env += this.next()!.value;
+                if (name === "begin") this.degraded.add(`\\begin{${env}}`);
                 if (this.peek()?.type === "rbrace") this.next();
             }
+            this.envDepth = Math.max(0, this.envDepth + (name === "begin" ? 1 : -1));
             return { xml: "" };
         }
         if (SPACING_COMMANDS.has(name)) return { xml: "" };
         if (name === "{" || name === "}") return { xml: `<mo>${name}</mo>` };
 
         // Unrecognized command: inline its argument if it has one, else drop it.
+        if (this.isReportable(name)) this.degraded.add(`\\${name}`);
         if (this.peek()?.type === "lbrace") return { xml: this.parseArg() };
         return { xml: "" };
     }
@@ -270,7 +310,20 @@ class Parser {
  * distinction (`$…$` vs `$$…$$` etc.).
  */
 export function latexToMathML(latex: string, isBlock: boolean): string {
-    const body = new Parser(tokenize(latex.trim())).parseSequence();
+    return latexToMathMLReport(latex, isBlock).xml;
+}
+
+/**
+ * latexToMathML plus what the conversion lost: font styling dropped
+ * (`\mathbb`, …), environments flattened (`\begin{name}`), and unrecognised
+ * commands (`\cmd`), de-duplicated in first-seen order.
+ */
+export function latexToMathMLReport(latex: string, isBlock: boolean): { xml: string; degraded: string[] } {
+    const parser = new Parser(tokenize(latex.trim()));
+    const body = parser.parseSequence();
     const display = isBlock ? ' display="block"' : "";
-    return `<math xmlns="http://www.w3.org/1998/Math/MathML"${display}><mrow>${body}</mrow></math>`;
+    return {
+        xml: `<math xmlns="http://www.w3.org/1998/Math/MathML"${display}><mrow>${body}</mrow></math>`,
+        degraded: Array.from(parser.degraded),
+    };
 }

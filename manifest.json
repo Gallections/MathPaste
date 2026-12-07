@@ -1,8 +1,8 @@
 {
     "manifest_version": 3,
     "name": "Math Paste",
-    "version": "2.0.0",
-    "description": "Copy rendered math from ChatGPT, Claude, or Copilot and paste it as Obsidian, LaTeX, MathJax, Typst, Word, and more.",
+    "version": "2.1.0",
+    "description": "Copy math from ChatGPT, Claude, Wikipedia, arXiv, Stack Exchange and Google AI as LaTeX, Obsidian, Typst, Word and more.",
     "permissions": [
         "scripting",
         "tabs",
@@ -30,6 +30,12 @@
             "js": ["src/copy.ts", "src/frontend.ts"],
             "css": ["src/style.css"],
             "run_at": "document_start"
+        },
+        {
+            "matches": ["<all_urls>"],
+            "js": ["src/mathjaxBridge.ts"],
+            "run_at": "document_start",
+            "world": "MAIN"
         }
     ],
     "action": {

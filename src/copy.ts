@@ -1,7 +1,14 @@
-import { processFromLiveDOM, MATH_CONTAINER_SELECTOR, dedupeNestedContainers, computeIsBlock } from './domUtils';
 import { htmlToMarkdown } from './markdownUtils';
-import { latexToMathML } from './latexToMathML';
-import { katexHtmlToLatex } from './katexHtmlToLatex';
+import { latexToMathMLReport } from './latexToMathML';
+import { latexToAsciiMath } from './latexToAsciiMath';
+import { latexToTypst } from './latexToTypst';
+import { buildCopyReport, dispatchCopyReport, WORD_FORMAT_ID } from './copyReport';
+import {
+    findRoots, intersectingRoots, extractHit, pairClonedRoots, createHitFinalizer, DEFINITION_ONLY,
+    type HitFinalizer,
+} from './renderers/resolve';
+import { ADAPTERS } from './renderers/registry';
+import type { FormatFn, FormatOutput, MathHit, ReportEntry, ReportedHit, RootMatch } from './renderers/types';
 import { getStoredFormat, getStoredFunctionalityEnabled, getStoredGeneration, onFormatChange, onFunctionalityEnabledChange } from './state';
 
 // Use window to persist state across repeated content-script injections.
@@ -78,186 +85,156 @@ async function initForCurrentGeneration() {
 }
 
 // ─── Format functions ───────────────────────────────────────────────────────
+// Each returns the formatted text plus anything its output conversion had to
+// drop or degrade (see FormatOutput) — that equation is then reported approx.
 
-function wrappedFormat(latex: string, isBlock: boolean): string {
-    return isBlock ? `$$${latex}$$` : `$${latex}$`;
+function exactText(text: string): FormatOutput {
+    return { text, degraded: [] };
 }
 
-function latexFormat(latex: string, _isBlock: boolean): string {
-    return latex;
+function wrappedFormat(latex: string, isBlock: boolean): FormatOutput {
+    return exactText(isBlock ? `$$${latex}$$` : `$${latex}$`);
 }
 
-function mathjaxFormat(latex: string, isBlock: boolean): string {
-    return isBlock ? `\\[${latex}\\]` : `\\(${latex}\\)`;
+// LaTeX and AsciiMath ignore display mode, so they take only the source
+// (still a FormatFn: a function may declare fewer parameters).
+function latexFormat(latex: string): FormatOutput {
+    return exactText(latex);
 }
 
-function typstFormat(latex: string, isBlock: boolean): string {
+function mathjaxFormat(latex: string, isBlock: boolean): FormatOutput {
+    return exactText(isBlock ? `\\[${latex}\\]` : `\\(${latex}\\)`);
+}
+
+function typstFormat(latex: string, isBlock: boolean): FormatOutput {
+    const { text, degraded } = latexToTypst(latex);
     // Typst display math requires surrounding spaces: $ expr $
-    return isBlock ? `$ ${latex} $` : `$${latex}$`;
+    return { text: isBlock ? `$ ${text} $` : `$${text}$`, degraded };
 }
 
-function mediawikiFormat(latex: string, isBlock: boolean): string {
-    return isBlock
+function mediawikiFormat(latex: string, isBlock: boolean): FormatOutput {
+    return exactText(isBlock
         ? `<math display="block">${latex}</math>`
-        : `<math>${latex}</math>`;
+        : `<math>${latex}</math>`);
 }
 
-function asciimathFormat(latex: string, _isBlock: boolean): string {
+function asciimathFormat(latex: string): FormatOutput {
     return latexToAsciiMath(latex);
 }
 
+function markdownFormat(latex: string, isBlock: boolean): FormatOutput {
+    return exactText(isBlock ? `\n\n$$${latex}$$\n\n` : `$${latex}$`);
+}
+
+// ─── Shared equation helpers ────────────────────────────────────────────────
+
+/** Replaces `hit.root` with `replacement` and removes its companion nodes. */
+function replaceHit(hit: MathHit, replacement: Node) {
+    hit.root.parentNode?.replaceChild(replacement, hit.root);
+    removeCompanions(hit);
+}
+
+function removeCompanions(hit: MathHit) {
+    for (const c of hit.companions) c.parentNode?.removeChild(c);
+}
+
 /**
- * Best-effort LaTeX → AsciiMath converter.
- * Handles the most common academic math constructs via ordered regex passes.
- * Deeply nested braces degrade gracefully (converted to parentheses).
+ * An equation root nothing could convert, inside a private clone: drop its
+ * companions and the adapter's hidden duplicate nodes (`duplicateSelector`)
+ * so the native text isn't doubled, and keep the rest as shown. Only ever
+ * called on cloned nodes, never the live page.
  */
-function latexToAsciiMath(latex: string): string {
-    let s = latex.trim();
+function stripUnconverted(m: RootMatch) {
+    for (const c of m.companions) c.parentNode?.removeChild(c);
+    const dup = m.adapter.duplicateSelector;
+    if (!dup) return;
+    for (const el of Array.from(m.root.querySelectorAll(dup))) el.parentNode?.removeChild(el);
+}
 
-    // 1. Strip display-math environments (not representable in AsciiMath)
-    s = s.replace(/\\begin\{[^}]+\}[\s\S]*?\\end\{[^}]+\}/g, '...');
+/**
+ * A definition-only equation (e.g. LibreTexts' hidden `\newcommand` block),
+ * inside a private clone: removed with its companions, so it appears in
+ * neither the output nor the report.
+ */
+function dropDefinitionOnly(m: RootMatch) {
+    for (const node of [m.root, ...m.companions]) node.parentNode?.removeChild(node);
+}
 
-    // 2. Multi-argument commands (handle up to 3 iterative passes for nesting)
-    for (let i = 0; i < 3; i++) {
-        s = s.replace(/\\frac\{([^{}]*)\}\{([^{}]*)\}/g, '($1)/($2)');
-        s = s.replace(/\\sqrt\[([^\]]*)\]\{([^{}]*)\}/g, 'root($1)($2)');
-        s = s.replace(/\\sqrt\{([^{}]*)\}/g, 'sqrt($1)');
-        s = s.replace(/\\mathbf\{([^{}]*)\}/g, 'bb($1)');
-        s = s.replace(/\\mathbb\{([^{}]*)\}/g, 'bbb($1)');
-        s = s.replace(/\\mathcal\{([^{}]*)\}/g, 'cc($1)');
-        s = s.replace(/\\mathrm\{([^{}]*)\}/g, '$1');
-        s = s.replace(/\\text\{([^{}]*)\}/g, '"$1"');
-        s = s.replace(/\\hat\{([^{}]*)\}/g, 'hat($1)');
-        s = s.replace(/\\bar\{([^{}]*)\}/g, 'bar($1)');
-        s = s.replace(/\\vec\{([^{}]*)\}/g, 'vec($1)');
-        s = s.replace(/\\tilde\{([^{}]*)\}/g, 'tilde($1)');
-        s = s.replace(/\\dot\{([^{}]*)\}/g, 'dot($1)');
-        s = s.replace(/\\ddot\{([^{}]*)\}/g, 'ddot($1)');
-        s = s.replace(/\\overline\{([^{}]*)\}/g, 'overline($1)');
-        s = s.replace(/\\underbrace\{([^{}]*)\}(?:_\{[^{}]*\})?/g, '$1');
-        s = s.replace(/\\overbrace\{([^{}]*)\}(?:\^\{[^{}]*\})?/g, '$1');
+const unconverted = (): ReportEntry => ({ hit: null, degraded: [] });
+
+/**
+ * Runs one equation's conversion step (finalize, format, MathML build). A
+ * throw — e.g. a converter overflowing the stack on pathological nesting —
+ * fails that equation only: null, which every caller counts as unconverted
+ * (handled and reported like any unconverted equation), never the copy.
+ */
+function guarded<T>(step: () => T): T | null {
+    try {
+        return step();
+    } catch (err) {
+        console.warn('MathPaste: an equation failed to convert', err);
+        return null;
     }
+}
 
-    // 3. Greek letters (must come before generic \cmd strip)
-    const greek: Record<string, string> = {
-        alpha: 'alpha', beta: 'beta', gamma: 'gamma', delta: 'delta',
-        epsilon: 'epsilon', varepsilon: 'epsilon', zeta: 'zeta', eta: 'eta',
-        theta: 'theta', vartheta: 'theta', iota: 'iota', kappa: 'kappa',
-        lambda: 'lambda', mu: 'mu', nu: 'nu', xi: 'xi', pi: 'pi',
-        varpi: 'pi', rho: 'rho', varrho: 'rho', sigma: 'sigma',
-        varsigma: 'sigma', tau: 'tau', upsilon: 'upsilon', phi: 'phi',
-        varphi: 'phi', chi: 'chi', psi: 'psi', omega: 'omega',
-        Gamma: 'Gamma', Delta: 'Delta', Theta: 'Theta', Lambda: 'Lambda',
-        Xi: 'Xi', Pi: 'Pi', Sigma: 'Sigma', Upsilon: 'Upsilon',
-        Phi: 'Phi', Psi: 'Psi', Omega: 'Omega',
-    };
-    for (const [cmd, ascii] of Object.entries(greek)) {
-        s = s.replace(new RegExp(`\\\\${cmd}(?![a-zA-Z])`, 'g'), ascii);
+// Every hit passes through one HitFinalizer per copy before it is formatted
+// (site macros expanded, unresolvable commands flagged, definition-only
+// equations dropped — see createHitFinalizer). The copy handlers create it
+// once and hand it to every strategy they try, so the page's macro table is
+// read at most once per copy; the exported helpers default to a fresh one.
+
+/** Plain-text delimiters carry the author's own source: exact, no caveats. */
+const PLAIN_TEXT_SOURCE: ReportedHit = { fidelity: 'exact', notes: [] };
+
+/**
+ * Live-page hits for every equation root intersecting `ranges`, in document
+ * order; null where the adapter extracted nothing (kept, so they can be
+ * reported as unconverted and so pairing stays index-aligned).
+ */
+function liveEntriesFor(ranges: Range[]): (MathHit | null)[] {
+    return ranges.length > 0 ? intersectingRoots(ranges).map(extractHit) : [];
+}
+
+/**
+ * Formats every converted live hit, joined by newline — the fallback when the
+ * cloned selection carries no usable math. Surrounding non-math text is not
+ * preserved. `text` is null when nothing converted.
+ */
+function formatLiveEntries(
+    entries: (MathHit | null)[], formatFn: FormatFn, finalize: HitFinalizer,
+): { text: string | null; results: ReportEntry[] } {
+    const texts: string[] = [];
+    const results: ReportEntry[] = [];
+    for (const raw of entries) {
+        const hit = guarded(() => finalize(raw));
+        if (hit === DEFINITION_ONLY) continue;
+        const out = hit && guarded(() => formatFn(hit.latex, hit.isBlock));
+        if (!hit || !out) {
+            results.push(unconverted());
+            continue;
+        }
+        texts.push(out.text);
+        results.push({ hit, degraded: out.degraded });
     }
+    return { text: texts.length > 0 ? texts.join('\n') : null, results };
+}
 
-    // 4. Operators and symbols
-    s = s.replace(/\\infty/g, 'oo');
-    s = s.replace(/\\partial/g, 'del');
-    s = s.replace(/\\nabla/g, 'grad');
-    s = s.replace(/\\pm/g, '+-');
-    s = s.replace(/\\mp/g, '-+');
-    s = s.replace(/\\times/g, 'xx');
-    s = s.replace(/\\div/g, '-:');
-    s = s.replace(/\\cdot/g, '*');
-    s = s.replace(/\\cdots/g, '...');
-    s = s.replace(/\\ldots/g, '...');
-    s = s.replace(/\\leq|\\le(?![a-z])/g, '<=');
-    s = s.replace(/\\geq|\\ge(?![a-z])/g, '>=');
-    s = s.replace(/\\neq|\\ne(?![a-z])/g, '!=');
-    s = s.replace(/\\approx/g, '~~');
-    s = s.replace(/\\sim(?![a-z])/g, '~');
-    s = s.replace(/\\equiv/g, '-=');
-    s = s.replace(/\\propto/g, 'prop');
-    s = s.replace(/\\in(?![a-z])/g, 'in');
-    s = s.replace(/\\notin/g, '!in');
-    s = s.replace(/\\subset/g, 'sub');
-    s = s.replace(/\\supset/g, 'sup');
-    s = s.replace(/\\subseteq/g, 'sube');
-    s = s.replace(/\\supseteq/g, 'supe');
-    s = s.replace(/\\cup/g, 'uu');
-    s = s.replace(/\\cap/g, 'nn');
-    s = s.replace(/\\setminus/g, '\\');
-    s = s.replace(/\\emptyset/g, 'O/');
-    s = s.replace(/\\wedge|\\land/g, '^^');
-    s = s.replace(/\\vee|\\lor/g, 'vv');
-    s = s.replace(/\\neg|\\lnot/g, 'not ');
-    s = s.replace(/\\forall/g, 'AA');
-    s = s.replace(/\\exists/g, 'EE');
-    s = s.replace(/\\to|\\rightarrow/g, '->');
-    s = s.replace(/\\leftarrow/g, '<-');
-    s = s.replace(/\\Rightarrow|\\implies/g, '=>');
-    s = s.replace(/\\Leftarrow/g, '<=');
-    s = s.replace(/\\Leftrightarrow|\\iff/g, '<=>');
-    s = s.replace(/\\sum/g, 'sum');
-    s = s.replace(/\\prod/g, 'prod');
-    s = s.replace(/\\int/g, 'int');
-    s = s.replace(/\\oint/g, 'oint');
-    s = s.replace(/\\lim/g, 'lim');
-    s = s.replace(/\\max/g, 'max');
-    s = s.replace(/\\min/g, 'min');
-    s = s.replace(/\\sup/g, 'sup');
-    s = s.replace(/\\inf/g, 'inf');
-    s = s.replace(/\\det/g, 'det');
-    s = s.replace(/\\log/g, 'log');
-    s = s.replace(/\\ln/g, 'ln');
-    s = s.replace(/\\sin/g, 'sin');
-    s = s.replace(/\\cos/g, 'cos');
-    s = s.replace(/\\tan/g, 'tan');
-    s = s.replace(/\\cot/g, 'cot');
-    s = s.replace(/\\sec/g, 'sec');
-    s = s.replace(/\\csc/g, 'csc');
-
-    // 5. Braced super/subscripts: x^{abc} → x^(abc)
-    s = s.replace(/\^\{([^{}]*)\}/g, '^($1)');
-    s = s.replace(/_\{([^{}]*)\}/g, '_($1)');
-
-    // 6. Delimiters
-    s = s.replace(/\\left\\\|/g, '||');
-    s = s.replace(/\\right\\\|/g, '||');
-    s = s.replace(/\\left\|/g, '|');
-    s = s.replace(/\\right\|/g, '|');
-    s = s.replace(/\\left\(/g, '(');
-    s = s.replace(/\\right\)/g, ')');
-    s = s.replace(/\\left\[/g, '[');
-    s = s.replace(/\\right\]/g, ']');
-    s = s.replace(/\\left\\{/g, '{');
-    s = s.replace(/\\right\\}/g, '}');
-    s = s.replace(/\\left\./g, '');
-    s = s.replace(/\\right\./g, '');
-    s = s.replace(/\\langle/g, '<<');
-    s = s.replace(/\\rangle/g, '>>');
-    s = s.replace(/\\lfloor/g, 'lfloor');
-    s = s.replace(/\\rfloor/g, 'rfloor');
-    s = s.replace(/\\lceil/g, 'lceil');
-    s = s.replace(/\\rceil/g, 'rceil');
-    s = s.replace(/\\{/g, '{');
-    s = s.replace(/\\}/g, '}');
-
-    // 7. Spacing commands — collapse to single space or remove
-    s = s.replace(/\\(?:quad|qquad|,|;|:|!)/g, ' ');
-    s = s.replace(/\\hspace\{[^}]*\}/g, ' ');
-
-    // 8. Strip remaining unrecognised \commands
-    s = s.replace(/\\[a-zA-Z]+\*?/g, '');
-
-    // 9. Bare braces → parentheses
-    s = s.replace(/\{/g, '(').replace(/\}/g, ')');
-
-    // 10. Collapse multiple spaces
-    s = s.replace(/ {2,}/g, ' ').trim();
-
-    return s;
+/**
+ * Dispatches the copy report for `results` — unless there were no equation
+ * roots at all, in which case nothing is reported (no math, no news).
+ */
+function reportCopy(formatId: string, results: ReportEntry[]) {
+    if (results.length === 0) return;
+    dispatchCopyReport(buildCopyReport(formatId, results));
 }
 
 // ─── Markdown pipeline ──────────────────────────────────────────────────────
 
+const MARKDOWN_FORMAT_ID = 'math_paste_Markdown';
+
 function setUpMarkdownPaste(event: ClipboardEvent) {
-    // Snapshot selection synchronously — see patchMissingAnnotations below.
+    // Snapshot selection synchronously — the live ranges are needed again to
+    // pair cloned equations with their live-page counterparts.
     const sel = window.getSelection();
     const selRanges = sel
         ? Array.from({ length: sel.rangeCount }, (_, i) => sel.getRangeAt(i).cloneRange())
@@ -270,93 +247,104 @@ function setUpMarkdownPaste(event: ClipboardEvent) {
     for (const range of selRanges) container.appendChild(range.cloneContents());
 
     // A tight (or even a full-looking) selection of rendered math commonly
-    // clones NO math container at all — its class-bearing wrapper never
-    // gets included, only the raw visible glyph text (see the comment in
-    // setUpMathPaste on why). patchMissingAnnotations can only patch a
-    // container that's actually present in the clone, so when there isn't
-    // one, fall back to pure live-DOM equation extraction — surrounding
-    // non-math text isn't preserved in this path, same tradeoff the other
-    // formats already accept in their own live-DOM fallback.
-    const hasClonedMathContainer = container.querySelector(MATH_CONTAINER_SELECTOR) !== null;
-    if (!hasClonedMathContainer && selRanges.length > 0) {
-        const mdFormat = (latex: string, isBlock: boolean) => isBlock ? `\n\n$$${latex}$$\n\n` : `$${latex}$`;
-        const liveResult = processFromLiveDOM(selRanges, mdFormat, katexHtmlToLatex);
-        if (liveResult !== null) {
-            setClipboardText(event, liveResult.trim().replace(/\n{3,}/g, '\n\n'));
+    // clones NO equation root at all — its wrapper never gets included, only
+    // the raw visible glyph text (see the comment in setUpMathPaste on why).
+    // Pairing can only fill in a root that's actually present in the clone,
+    // so when there isn't one, fall back to pure live-DOM equation
+    // extraction — surrounding non-math text isn't preserved in this path,
+    // same tradeoff the other formats already accept in their own live-DOM
+    // fallback.
+    const finalize = createHitFinalizer();
+    const roots = findRoots(container);
+    if (roots.length === 0 && selRanges.length > 0) {
+        const live = formatLiveEntries(liveEntriesFor(selRanges), markdownFormat, finalize);
+        if (live.text !== null) {
+            if (setClipboardText(event, live.text.trim().replace(/\n{3,}/g, '\n\n'))) {
+                reportCopy(MARKDOWN_FORMAT_ID, live.results);
+            }
+            return;
+        }
+        if (live.results.length > 0) {
+            // Glyph-only clone and no live equation converted: there is no
+            // structure to convert, so fail open, but say so.
+            reportCopy(MARKDOWN_FORMAT_ID, live.results);
             return;
         }
     }
 
     if (!container.innerHTML) return;
 
-    patchMissingAnnotations(container, selRanges);
-    const markdown = htmlToMarkdown(container).trim().replace(/\n{3,}/g, '\n\n');
-    setClipboardText(event, markdown);
+    // Markdown is also a prose conversion, so it is written even when no
+    // equation in the clone converted: unconverted roots keep their visible
+    // content (stripUnconverted) and are reported (ruling R14). With no roots
+    // at all the prose is still converted, with no report (ruling R12).
+    const md = markdownFromCloneWithReport(container, selRanges, finalize, roots);
+    if (setClipboardText(event, md.text)) reportCopy(MARKDOWN_FORMAT_ID, md.results);
 }
 
 /**
- * Browsers frequently omit a KaTeX annotation's content from the
- * clipboard's serialized HTML — it's position:absolute; clip:rect(...)
- * hidden, screen-reader-only — even though the surrounding math container
- * survives, which otherwise makes htmlToMarkdown silently drop the math
- * entirely (same root cause as the one setUpWordPaste's live-DOM fallback
- * works around). Patches any math container with a missing/empty
- * annotation using the LaTeX from the corresponding LIVE page element,
- * paired positionally — both lists reflect the same underlying selection,
- * so document order lines them up.
+ * Markdown for a cloned selection. A clone frequently loses an equation's
+ * source (see the KaTeX adapter), so each cloned root is paired positionally
+ * with the live-page hit for the same equation (pairClonedRoots). Companions
+ * of converted roots are dropped so they aren't emitted as text; a root that
+ * yields nothing keeps its visible content, minus the adapter's hidden
+ * duplicates. Mutates `container` (a private clone).
  */
-export function patchMissingAnnotations(clonedBody: HTMLElement, ranges: Range[]) {
-    if (ranges.length === 0) return;
+export function markdownFromClone(container: HTMLElement, ranges: Range[], finalize?: HitFinalizer): string {
+    return markdownFromCloneWithReport(container, ranges, finalize).text;
+}
 
-    const clonedContainers = dedupeNestedContainers(
-        Array.from(clonedBody.querySelectorAll(MATH_CONTAINER_SELECTOR))
-    );
+/**
+ * markdownFromClone plus one report entry per cloned root, in document order.
+ * `roots` may pass `findRoots(container)` when the caller already has it.
+ */
+export function markdownFromCloneWithReport(
+    container: HTMLElement, ranges: Range[], finalize: HitFinalizer = createHitFinalizer(),
+    roots: readonly RootMatch[] = findRoots(container),
+): { text: string; results: ReportEntry[] } {
+    // Unfiltered (nulls kept) — pairClonedRoots pairs by index.
+    const paired = pairClonedRoots(container, () => liveEntriesFor(ranges), ADAPTERS, roots);
+    const final = new Map<Element, MathHit>();
 
-    const liveContainers = dedupeNestedContainers(
-        Array.from(document.querySelectorAll(MATH_CONTAINER_SELECTOR)).filter(el => ranges.some(r => {
-            try { return r.intersectsNode(el); } catch { return false; }
-        }))
-    );
-
-    const count = Math.min(clonedContainers.length, liveContainers.length);
-    for (let i = 0; i < count; i++) {
-        const clonedEl = clonedContainers[i];
-        const ann = clonedEl.querySelector('annotation[encoding="application/x-tex"]');
-        if (ann?.textContent?.trim()) continue; // already present — nothing to patch
-
-        const liveAnn = liveContainers[i].querySelector('annotation[encoding="application/x-tex"]');
-        const latex = liveAnn?.textContent?.trim() || katexHtmlToLatex(liveContainers[i]).trim();
-        if (!latex) continue;
-
-        if (ann) {
-            ann.textContent = latex;
-        } else {
-            const newAnn = clonedEl.ownerDocument.createElement('annotation');
-            newAnn.setAttribute('encoding', 'application/x-tex');
-            newAnn.textContent = latex;
-            clonedEl.appendChild(newAnn);
+    const results: ReportEntry[] = [];
+    for (const m of roots) {
+        const hit = guarded(() => finalize(paired.get(m.root) ?? null));
+        if (hit === DEFINITION_ONLY) {
+            dropDefinitionOnly(m);
+            continue;
         }
+        if (!hit) {
+            stripUnconverted(m);
+            results.push(unconverted());
+            continue;
+        }
+        final.set(m.root, hit);
+        removeCompanions(hit);
+        results.push({ hit, degraded: [] });
     }
+
+    const text = htmlToMarkdown(container, el => final.get(el)).trim().replace(/\n{3,}/g, '\n\n');
+    return { text, results };
 }
 
 // ─── Word pipeline ──────────────────────────────────────────────────────────
 // Unlike every other format, Word needs real MathML *elements* embedded in
 // the HTML clipboard payload — not an escaped text string — since Word's
 // paste handler recognizes embedded MathML and converts it into a native,
-// editable equation object automatically. KaTeX already renders a full
-// semantic MathML tree alongside its visual HTML (for accessibility), right
-// next to the LaTeX annotation — reusing that directly is more reliable
-// than re-deriving math structure from the LaTeX source ourselves, so it's
-// the primary path; latexToMathML.ts is only the fallback for plain-text
-// sources with no pre-rendered tree to reuse (e.g. Copilot).
+// editable equation object automatically. When a renderer ships its own
+// semantic MathML tree (an adapter's `hit.mathml`), reusing that directly is
+// more reliable than re-deriving math structure from the LaTeX source
+// ourselves, so it's the primary path; latexToMathML.ts is the fallback for
+// equations with no trustworthy tree and for plain-text sources (e.g.
+// Copilot).
 //
 // Strategy 1.5 (live DOM) turns out to matter *far* more here than for the
-// other formats: browsers frequently drop a KaTeX annotation's content from
-// the clipboard's serialized HTML — it's position:absolute; clip:rect(...)
-// hidden, screen-reader-only — even though sibling MathML tags survive.
-// Reading straight from the live DOM sidesteps that entirely, so it isn't
-// an edge-case fallback here; verified live that it's the path that
-// actually fires for real KaTeX output.
+// other formats: browsers frequently drop an equation's hidden source from
+// the clone of the selection even though the surrounding markup survives.
+// Reading straight from the live DOM sidesteps that entirely, so it isn't an
+// edge-case fallback here; verified live that it's the path that actually
+// fires for real KaTeX output.
+
 
 function setUpWordPaste(event: ClipboardEvent) {
     // Snapshot selection synchronously — before any DOM changes.
@@ -371,169 +359,131 @@ function setUpWordPaste(event: ClipboardEvent) {
     const container = document.createElement('div');
     for (const range of selRanges) container.appendChild(range.cloneContents());
     const htmlText = container.innerHTML;
+    const finalize = createHitFinalizer();
 
-    // ── Strategy 1: HTML clipboard with rendered math (KaTeX, MathJax, MathML) ──
+    // ── Strategy 1: cloned HTML with rendered math ──
     if (htmlText) {
-        const { html, text, replaced } = processHTMLForWord(container);
-        if (replaced > 0) {
-            setClipboardData(event, html, text);
+        const cloned = processHTMLForWord(container, selRanges, finalize);
+        if (cloned.replaced > 0) {
+            if (setClipboardData(event, cloned.html, cloned.text)) reportCopy(WORD_FORMAT_ID, cloned.results);
             return;
         }
 
-        // ── Strategy 1.5: HTML present but no annotations — fall back to live DOM ──
-        if (selRanges.length > 0) {
-            const liveResult = processFromLiveDOMForWord(selRanges);
-            if (liveResult) {
-                setClipboardData(event, liveResult.html, liveResult.text);
-                return;
-            }
+        // ── Strategy 1.5: HTML present but no usable math in it — fall back to live DOM ──
+        const live = wordFromLiveEntries(liveEntriesFor(selRanges), finalize);
+        if (live.html !== null) {
+            if (setClipboardData(event, live.html, live.text)) reportCopy(WORD_FORMAT_ID, live.results);
+            return;
         }
 
-        return; // HTML present but no math found — skip plain-text strategy, native copy stands
+        // No math converted — native copy stands; report any roots that were found.
+        reportCopy(WORD_FORMAT_ID, live.results.length > 0 ? live.results : cloned.results);
+        return; // skip plain-text strategy
     }
 
     // ── Strategy 2: Plain text containing LaTeX delimiters ──
     const plain = sel?.toString() ?? "";
     if (plain && hasLatexDelimiters(plain)) {
-        const { html, text } = processPlainTextForWord(plain);
-        setClipboardData(event, html, text);
+        const { html, text, results } = processPlainTextForWord(plain);
+        // Nothing converted (every equation failed) → native copy stands; report it.
+        if (!results.some(r => r.hit) || setClipboardData(event, html, text)) reportCopy(WORD_FORMAT_ID, results);
     }
 }
 
 /**
- * Word's counterpart to domUtils.ts's processFromLiveDOM: queries the live
- * page DOM (not the clipboard's serialized HTML) for KaTeX/MathJax
- * containers intersecting the given selection ranges, and builds an HTML
- * fragment of their MathML content back to back. Like the plain-text
- * fallback the other formats use in this same situation, surrounding
- * non-math text isn't preserved here — only the equations are recovered.
+ * Word's counterpart to the live-DOM fallback: resolves the live page's
+ * equations intersecting the given selection ranges and builds an HTML
+ * fragment of their MathML back to back. Like the plain-text fallback the
+ * other formats use in this same situation, surrounding non-math text isn't
+ * preserved here — only the equations are recovered. Null when nothing
+ * converted.
  */
-export function processFromLiveDOMForWord(ranges: Range[]): { html: string; text: string } | null {
-    if (ranges.length === 0) return null;
+export function processFromLiveDOMForWord(
+    ranges: Range[], finalize: HitFinalizer = createHitFinalizer(),
+): { html: string; text: string; results: ReportEntry[] } | null {
+    const live = wordFromLiveEntries(liveEntriesFor(ranges), finalize);
+    return live.html === null ? null : { html: live.html, text: live.text, results: live.results };
+}
 
-    const candidates = Array.from(document.querySelectorAll(MATH_CONTAINER_SELECTOR));
-
-    const matched: Element[] = [];
-    for (const el of candidates) {
-        for (const range of ranges) {
-            try {
-                if (range.intersectsNode(el)) {
-                    matched.push(el);
-                    break;
-                }
-            } catch {
-                // cross-origin frame or detached node — skip silently
-            }
-        }
-    }
-
+function wordFromLiveEntries(
+    entries: (MathHit | null)[], finalize: HitFinalizer,
+): { html: string | null; text: string; results: ReportEntry[] } {
     const container = document.createElement("div");
-    let found = false;
-
-    for (const el of dedupeNestedContainers(matched)) {
-        const annotation = el.querySelector('annotation[encoding="application/x-tex"]');
-        const latex = (annotation?.textContent ?? '').trim();
-        const isBlock = computeIsBlock(el);
-
-        if (annotation && latex) {
-            if (found) container.appendChild(document.createTextNode(' '));
-            container.appendChild(buildMathMLElement(annotation, latex, isBlock));
-            found = true;
+    let converted = 0;
+    const results: ReportEntry[] = [];
+    for (const raw of entries) {
+        const hit = guarded(() => finalize(raw));
+        if (hit === DEFINITION_ONLY) continue;
+        const built = hit && guarded(() => buildMathMLElement(hit));
+        if (!hit || !built) {
+            results.push(unconverted());
             continue;
         }
-
-        // No annotation anywhere (KaTeX rendered HTML-only — see
-        // katexHtmlToLatex.ts) — reconstruct approximate LaTeX from the
-        // visual HTML structure instead of skipping this equation entirely.
-        const reconstructed = katexHtmlToLatex(el).trim();
-        if (!reconstructed) continue;
-        if (found) container.appendChild(document.createTextNode(' '));
-        container.appendChild(synthesizeMathMLElement(reconstructed, isBlock));
-        found = true;
+        if (converted++ > 0) container.appendChild(document.createTextNode(' '));
+        container.appendChild(built.el);
+        results.push({ hit, degraded: built.degraded });
     }
-
-    if (!found) return null;
-    return { html: container.innerHTML, text: container.textContent ?? '' };
-}
-
-/**
- * Every `.katex-display`/`.katex`/`mjx-container` in `root` that isn't
- * nested inside another one already in the list — the outermost math
- * container for each equation, deduplicated.
- */
-function findTopLevelMathContainers(root: Element): Element[] {
-    return dedupeNestedContainers(Array.from(root.querySelectorAll(MATH_CONTAINER_SELECTOR)));
-}
-
-/**
- * Gets a math container's LaTeX (from its annotation if present, else
- * reconstructed from the visual HTML — see katexHtmlToLatex.ts for why
- * that fallback exists at all) and whether it's block/display math. Null
- * if there's nothing usable either way.
- */
-function extractMathContent(container: Element): { latex: string; isBlock: boolean } | null {
-    const annotation = container.querySelector('annotation[encoding="application/x-tex"]');
-    const latex = annotation?.textContent?.trim() || katexHtmlToLatex(container).trim();
-    if (!latex) return null;
-    return { latex, isBlock: computeIsBlock(container) };
+    if (converted === 0) return { html: null, text: '', results };
+    return { html: container.innerHTML, text: container.textContent ?? '', results };
 }
 
 /**
  * Like processHTML, but splices in a real <math> MathML element in place of
- * each math container instead of a formatted text string — see the section
+ * each equation instead of a formatted text string — see the section
  * comment above for why that distinction matters for Word specifically.
  */
-export function processHTMLForWord(htmlBody: HTMLElement): { html: string; text: string; replaced: number } {
+export function processHTMLForWord(
+    htmlBody: HTMLElement,
+    ranges: Range[] = [],
+    finalize: HitFinalizer = createHitFinalizer(),
+): { html: string; text: string; replaced: number; results: ReportEntry[] } {
     const clone = htmlBody.cloneNode(true) as HTMLElement;
+    const roots = findRoots(clone);
+    const paired = pairClonedRoots(clone, () => liveEntriesFor(ranges), ADAPTERS, roots);
     let replaced = 0;
 
-    for (const container of findTopLevelMathContainers(clone)) {
-        const extracted = extractMathContent(container);
-        if (!extracted) continue;
-
-        const annotation = container.querySelector('annotation[encoding="application/x-tex"]');
-        const mathEl = annotation?.textContent?.trim()
-            ? buildMathMLElement(annotation, extracted.latex, extracted.isBlock)
-            : synthesizeMathMLElement(extracted.latex, extracted.isBlock);
-        container.parentNode?.replaceChild(mathEl, container);
+    const results: ReportEntry[] = [];
+    for (const m of roots) {
+        const hit = guarded(() => finalize(paired.get(m.root) ?? null));
+        if (hit === DEFINITION_ONLY) {
+            dropDefinitionOnly(m);
+            continue;
+        }
+        const built = hit && guarded(() => buildMathMLElement(hit));
+        if (!hit || !built) {
+            stripUnconverted(m);
+            results.push(unconverted());
+            continue;
+        }
+        replaceHit(hit, built.el);
         replaced++;
+        results.push({ hit, degraded: built.degraded });
     }
 
-    return { html: clone.innerHTML, text: clone.textContent ?? '', replaced };
+    return { html: clone.innerHTML, text: clone.textContent ?? '', replaced, results };
 }
 
 /**
- * Prefers KaTeX/MathJax's own pre-rendered MathML (the annotation's
- * ancestor <math> element) — it's the renderer's own, presumably-correct
- * conversion. Falls back to synthesizing one from the LaTeX source via
- * latexToMathML when no such tree is present.
+ * Prefers the renderer's own pre-rendered MathML tree (`hit.mathml`) — it's
+ * the renderer's own, presumably-correct conversion, used verbatim (nothing
+ * degraded). Falls back to synthesizing one from the LaTeX source via
+ * latexToMathML when the adapter supplied no such tree.
  */
-function buildMathMLElement(annotation: Element, latex: string, isBlock: boolean): Element {
-    const existing = findMathMLAncestor(annotation);
-    if (existing) {
-        const el = existing.cloneNode(true) as Element;
+function buildMathMLElement(hit: MathHit): { el: Element; degraded: string[] } {
+    if (hit.mathml) {
+        const el = hit.mathml.cloneNode(true) as Element;
         el.setAttribute("xmlns", "http://www.w3.org/1998/Math/MathML");
-        if (isBlock) el.setAttribute("display", "block");
-        return el;
+        if (hit.isBlock) el.setAttribute("display", "block");
+        return { el, degraded: [] };
     }
-
-    return synthesizeMathMLElement(latex, isBlock);
+    return synthesizeMathMLElement(hit.latex, hit.isBlock);
 }
 
 /** Builds a fresh <math> element from a LaTeX string — no pre-rendered tree to reuse. */
-function synthesizeMathMLElement(latex: string, isBlock: boolean): Element {
-    const parsed = new DOMParser().parseFromString(latexToMathML(latex, isBlock), "application/xml");
-    return document.importNode(parsed.documentElement, true);
-}
-
-/** Walks up from a LaTeX annotation to the nearest ancestor <math> element, if any. */
-function findMathMLAncestor(start: Element): Element | null {
-    let el: Element | null = start.parentElement;
-    while (el) {
-        if (el.tagName.toLowerCase() === "math") return el;
-        el = el.parentElement;
-    }
-    return null;
+function synthesizeMathMLElement(latex: string, isBlock: boolean): { el: Element; degraded: string[] } {
+    const { xml, degraded } = latexToMathMLReport(latex, isBlock);
+    const parsed = new DOMParser().parseFromString(xml, "application/xml");
+    return { el: document.importNode(parsed.documentElement, true), degraded };
 }
 
 /**
@@ -542,9 +492,10 @@ function findMathMLAncestor(start: Element): Element | null {
  * synthesized <math> elements (via a detached container, so serialization
  * via innerHTML never escapes the embedded XML).
  */
-export function processPlainTextForWord(text: string): { html: string; text: string } {
+export function processPlainTextForWord(text: string): { html: string; text: string; results: ReportEntry[] } {
     const container = document.createElement("div");
-    const pattern = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|(?<!\$)\$([^$\n]+?)\$(?!\$)|\\\((.+?)\\\)/g;
+    const pattern = new RegExp(PLAIN_TEXT_MATH); // own lastIndex for the exec loop
+    const results: ReportEntry[] = [];
     let lastIndex = 0;
     let match: RegExpExecArray | null;
 
@@ -554,31 +505,37 @@ export function processPlainTextForWord(text: string): { html: string; text: str
         }
         const isBlock = match[1] !== undefined || match[2] !== undefined;
         const latex = (match[1] ?? match[2] ?? match[3] ?? match[4] ?? '').trim();
-        const parsed = new DOMParser().parseFromString(latexToMathML(latex, isBlock), "application/xml");
-        container.appendChild(document.importNode(parsed.documentElement, true));
+        const built = guarded(() => synthesizeMathMLElement(latex, isBlock));
+        if (built) {
+            container.appendChild(built.el);
+            results.push({ hit: PLAIN_TEXT_SOURCE, degraded: built.degraded });
+        } else {
+            container.appendChild(document.createTextNode(match[0])); // kept as typed
+            results.push(unconverted());
+        }
         lastIndex = pattern.lastIndex;
     }
     if (lastIndex < text.length) {
         container.appendChild(document.createTextNode(text.slice(lastIndex)));
     }
 
-    return { html: container.innerHTML, text: container.textContent ?? text };
+    return { html: container.innerHTML, text: container.textContent ?? text, results };
 }
 
 // ─── Core pipeline ──────────────────────────────────────────────────────────
 
 function setUpMathPaste(event: ClipboardEvent, imgId: string | null) {
-    if (imgId === 'math_paste_Markdown') {
+    if (imgId === MARKDOWN_FORMAT_ID) {
         setUpMarkdownPaste(event);
         return;
     }
-    if (imgId === 'math_paste_Word') {
+    if (imgId === WORD_FORMAT_ID) {
         setUpWordPaste(event);
         return;
     }
 
-    const formatFn = win.__mathpasteOptionToFunction[imgId];
-    if (!formatFn) return;
+    const formatFn: FormatFn | null | undefined = win.__mathpasteOptionToFunction[imgId];
+    if (!formatFn) return; // format "None" (or unknown): no conversion, no report
 
     // Snapshot selection synchronously — before any DOM changes.
     const sel = window.getSelection();
@@ -603,64 +560,81 @@ function setUpMathPaste(event: ClipboardEvent, imgId: string | null) {
     const container = document.createElement('div');
     for (const range of selRanges) container.appendChild(range.cloneContents());
     const htmlText = container.innerHTML;
-    const plainText = sel?.toString() ?? "";
+    const finalize = createHitFinalizer();
 
-    // ── Strategy 1: HTML clipboard with rendered math (KaTeX, MathJax, MathML) ──
+    // ── Strategy 1: cloned HTML with rendered math ──
     if (htmlText) {
-        const { html, text, replaced } = processHTML(container, formatFn);
-        if (replaced > 0) {
-            setClipboardData(event, html, text);
+        const cloned = processHTML(container, formatFn, selRanges, finalize);
+        if (cloned.replaced > 0) {
+            if (setClipboardData(event, cloned.html, cloned.text)) reportCopy(imgId, cloned.results);
             return;
         }
 
-        // ── Strategy 1.5: HTML present but no annotations — fall back to live DOM,
-        // and if even the live DOM has no annotation at all (KaTeX rendered
-        // HTML-only, no MathML companion — see katexHtmlToLatex.ts), reconstruct
-        // approximate LaTeX from the visual HTML structure as a last resort. ──
-        if (selRanges.length > 0) {
-            const liveResult = processFromLiveDOM(selRanges, formatFn, katexHtmlToLatex);
-            if (liveResult !== null) {
-                setClipboardText(event, liveResult);
-                return;
-            }
+        // ── Strategy 1.5: HTML present but no usable math in it — fall back to
+        // the live DOM (each adapter applies its own extraction ladder there,
+        // including any approximate reconstruction from the rendered layout). ──
+        const live = formatLiveEntries(liveEntriesFor(selRanges), formatFn, finalize);
+        if (live.text !== null) {
+            if (setClipboardText(event, live.text)) reportCopy(imgId, live.results);
+            return;
         }
 
-        return; // HTML present but no math found — skip plain-text strategy
+        // No math converted — native copy stands; report any roots that were found.
+        reportCopy(imgId, live.results.length > 0 ? live.results : cloned.results);
+        return; // skip plain-text strategy
     }
 
     // ── Strategy 2: Plain text containing LaTeX delimiters ──
     // Covers: platform copy buttons, Copilot (no rendering), markdown sources
+    // Read only now: serializing a large selection is not free, and Strategy 1 never needs it.
+    const plainText = sel?.toString() ?? "";
     if (plainText && hasLatexDelimiters(plainText)) {
-        setClipboardText(event, processPlainText(plainText, formatFn));
+        const { text, results } = processPlainText(plainText, formatFn);
+        // Nothing converted (every equation failed) → native copy stands; report it.
+        if (!results.some(r => r.hit) || setClipboardText(event, text)) reportCopy(imgId, results);
     }
 }
 
 /**
- * Clones the HTML body, finds every rendered math element via its
- * `<annotation encoding="application/x-tex">` tag (present in KaTeX,
- * MathJax v3, and native MathML), replaces the outermost math container
- * in-place with formatted LaTeX text, and returns the result together with
- * a count of replacements made. All surrounding formatting is preserved.
+ * Clones the HTML body, resolves every equation root in it through the
+ * renderer registry, replaces each root in-place with its formatted LaTeX
+ * text, and returns the result together with a count of replacements made
+ * and one report entry per root. All surrounding formatting is preserved;
+ * roots nothing could convert keep their visible content (stripUnconverted).
+ * `ranges` (the live selection) lets a cloned root that isn't exact borrow
+ * its live hit (pairClonedRoots) — e.g. a partial KaTeX selection that lost
+ * its annotation, or a MathJax container only the MAIN-world bridge can read.
  */
 export function processHTML(
     htmlBody: HTMLElement,
-    formatFn: (latex: string, isBlock: boolean) => string
-): { html: string; text: string; replaced: number } {
+    formatFn: FormatFn,
+    ranges: Range[] = [],
+    finalize: HitFinalizer = createHitFinalizer(),
+): { html: string; text: string; replaced: number; results: ReportEntry[] } {
     const clone = htmlBody.cloneNode(true) as HTMLElement;
+    const roots = findRoots(clone);
+    const paired = pairClonedRoots(clone, () => liveEntriesFor(ranges), ADAPTERS, roots);
     let replaced = 0;
 
-    for (const container of findTopLevelMathContainers(clone)) {
-        const extracted = extractMathContent(container);
-        if (!extracted) continue;
-
-        container.parentNode?.replaceChild(
-            document.createTextNode(formatFn(extracted.latex, extracted.isBlock)),
-            container
-        );
+    const results: ReportEntry[] = [];
+    for (const m of roots) {
+        const hit = guarded(() => finalize(paired.get(m.root) ?? null));
+        if (hit === DEFINITION_ONLY) {
+            dropDefinitionOnly(m);
+            continue;
+        }
+        const out = hit && guarded(() => formatFn(hit.latex, hit.isBlock));
+        if (!hit || !out) {
+            stripUnconverted(m);
+            results.push(unconverted());
+            continue;
+        }
+        replaceHit(hit, document.createTextNode(out.text));
         replaced++;
+        results.push({ hit, degraded: out.degraded });
     }
 
-    return { html: clone.innerHTML, text: clone.textContent ?? '', replaced };
+    return { html: clone.innerHTML, text: clone.textContent ?? '', replaced, results };
 }
 
 /** True if text contains any recognised LaTeX math delimiters. */
@@ -669,20 +643,32 @@ function hasLatexDelimiters(text: string): boolean {
 }
 
 /**
- * Converts LaTeX delimiters in plain text to the target format.
- * Handles $$...$$ / \[...\] (block) and $...$ / \(...\) (inline).
- * Block patterns are matched first so $$ is not consumed by the $ rule.
+ * Every recognised plain-text math delimiter: groups 1–2 are block
+ * ($$…$$, \[…\]), 3–4 inline ($…$, \(…\)). Block alternatives come first so
+ * $$ is not taken by the $ rule. Global: callers must not share lastIndex
+ * across loops (String.replace / matchAll reset it).
  */
-function processPlainText(
-    text: string,
-    formatFn: (latex: string, isBlock: boolean) => string
-): string {
-    let result = text;
-    result = result.replace(/\$\$([\s\S]+?)\$\$/g,     (_, l) => formatFn(l.trim(), true));
-    result = result.replace(/\\\[([\s\S]+?)\\\]/g,      (_, l) => formatFn(l.trim(), true));
-    result = result.replace(/(?<!\$)\$([^$\n]+?)\$(?!\$)/g, (_, l) => formatFn(l.trim(), false));
-    result = result.replace(/\\\((.+?)\\\)/g,           (_, l) => formatFn(l.trim(), false));
-    return result;
+const PLAIN_TEXT_MATH = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|(?<!\$)\$([^$\n]+?)\$(?!\$)|\\\((.+?)\\\)/g;
+
+/**
+ * Converts LaTeX delimiters in plain text to the target format, with one
+ * report entry per equation. All four delimiters are matched in ONE
+ * left-to-right pass, so a format's output is never re-scanned — e.g.
+ * Typst's block `$ x $` must not be re-read as inline math.
+ */
+function processPlainText(text: string, formatFn: FormatFn): { text: string; results: ReportEntry[] } {
+    const results: ReportEntry[] = [];
+    const out = text.replace(PLAIN_TEXT_MATH, (m, b1?: string, b2?: string, i1?: string, i2?: string) => {
+        const isBlock = b1 !== undefined || b2 !== undefined;
+        const formatted = guarded(() => formatFn((b1 ?? b2 ?? i1 ?? i2 ?? '').trim(), isBlock));
+        if (!formatted) {
+            results.push(unconverted());
+            return m; // kept as typed
+        }
+        results.push({ hit: PLAIN_TEXT_SOURCE, degraded: formatted.degraded });
+        return formatted.text;
+    });
+    return { text: out, results };
 }
 
 // ─── Clipboard helpers ───────────────────────────────────────────────────────
@@ -692,10 +678,11 @@ function processPlainText(
 // navigator.clipboard.write() approach. Must be called synchronously within
 // the "copy" event handler's call stack (no `await` beforehand): clipboardData
 // stops accepting writes once the event handler returns to the event loop.
-function setClipboardData(event: ClipboardEvent, htmlContent: string, plainText: string) {
+// Returns whether the clipboard was written (callers report only then).
+function setClipboardData(event: ClipboardEvent, htmlContent: string, plainText: string): boolean {
     if (!event.clipboardData) {
         console.error("MathPaste: copy event has no clipboardData — cannot override clipboard");
-        return;
+        return false;
     }
     event.preventDefault();
     event.clipboardData.setData('text/html', `<html><body>${htmlContent}</body></html>`);
@@ -709,14 +696,16 @@ function setClipboardData(event: ClipboardEvent, htmlContent: string, plainText:
     // the event outright once we've written to it, matching how rich-text
     // editors that customize copy (Google Docs, GitHub, etc.) do this.
     event.stopImmediatePropagation();
+    return true;
 }
 
-function setClipboardText(event: ClipboardEvent, plainText: string) {
+function setClipboardText(event: ClipboardEvent, plainText: string): boolean {
     if (!event.clipboardData) {
         console.error("MathPaste: copy event has no clipboardData — cannot override clipboard");
-        return;
+        return false;
     }
     event.preventDefault();
     event.clipboardData.setData('text/plain', plainText);
     event.stopImmediatePropagation(); // see setClipboardData
+    return true;
 }

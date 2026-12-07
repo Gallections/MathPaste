@@ -6,6 +6,8 @@ import {
     onFormatChange,
 } from "./state";
 import { ICON_X, createIconElement } from "./icons";
+import { COPY_REPORT_EVENT } from "./copyReport";
+import type { CopyReport } from "./renderers/types";
 
 // ─── Format registry ─────────────────────────────────────────────────────────
 
@@ -35,20 +37,7 @@ const FORMATS: Record<string, FormatDef> = {
 // content from outside without breaking the isolation the shadow root exists
 // to provide.
 
-const SHADOW_CSS = `
-* { box-sizing: border-box; }
-
-:host {
-    display: block;
-    position: fixed;
-    top: 100px;
-    right: 20px;
-    width: max-content;
-    z-index: 2147483647;
-    user-select: none;
-    -webkit-user-select: none;
-    font-family: 'Courier New', Consolas, 'Lucida Console', monospace;
-
+const LIGHT_TOKENS = `
     --mp-pill-bg: rgba(255,252,245,0.95);
     --mp-pill-border: rgba(210,200,185,0.60);
     --mp-pill-border-hover: rgba(180,165,145,0.80);
@@ -65,9 +54,10 @@ const SHADOW_CSS = `
     --mp-option-hover-bg: rgba(80,64,48,0.06);
     --mp-option-active-bg: rgba(80,64,48,0.05);
     --mp-name-color: rgba(80,64,48,0.85);
-}
+    --mp-amber: #D97706;
+`;
 
-:host([data-theme="dark"]) {
+const DARK_TOKENS = `
     --mp-pill-bg: rgba(32,27,22,0.92);
     --mp-pill-border: rgba(122,106,88,0.45);
     --mp-pill-border-hover: rgba(150,130,108,0.65);
@@ -84,7 +74,27 @@ const SHADOW_CSS = `
     --mp-option-hover-bg: rgba(255,245,230,0.06);
     --mp-option-active-bg: rgba(255,245,230,0.05);
     --mp-name-color: rgba(216,207,194,0.85);
-}
+    --mp-amber: #FBBF24;
+`;
+
+const SHADOW_CSS = `
+* { box-sizing: border-box; }
+
+:host {
+    display: block;
+    position: fixed;
+    top: 100px;
+    right: 20px;
+    width: max-content;
+    z-index: 2147483647;
+    user-select: none;
+    -webkit-user-select: none;
+    font-family: 'Courier New', Consolas, 'Lucida Console', monospace;
+
+${LIGHT_TOKENS}}
+
+:host([data-theme="dark"]) {
+${DARK_TOKENS}}
 
 #toggle-math-paste {
     display: inline-flex;
@@ -109,6 +119,45 @@ const SHADOW_CSS = `
 #toggle-math-paste:hover {
     border-color: var(--mp-pill-border-hover);
     box-shadow: var(--mp-pill-shadow-hover);
+}
+
+#toggle-math-paste.mp-warn {
+    max-width: 320px;
+    border-radius: 16px;
+}
+
+#toggle-math-paste.mp-warn .mp-dot {
+    background: var(--mp-amber);
+    box-shadow: 0 0 6px var(--mp-amber);
+}
+
+#mp-msg {
+    display: inline-flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1 1 0;
+}
+
+#mp-status {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+#mp-msg #mp-label,
+#mp-msg #mp-warn-text,
+#mp-msg #mp-note {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#mp-note {
+    font-size: 9px;
+    font-weight: 400;
+    letter-spacing: 0.02em;
+    color: var(--mp-text-muted);
 }
 
 #mp-logo {
@@ -260,6 +309,13 @@ let isActiveContent = false;
 let observer: MutationObserver | null = null;
 let hideTimer: ReturnType<typeof setTimeout> | null = null;
 let shadowRoot: ShadowRoot | null = null;
+let currentFormatId: string | null = null;
+let lastTheme: "light" | "dark" | null = null;
+let warnTimer: ReturnType<typeof setTimeout> | null = null;
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+
+const WARNING_MS = 4000;
+const TOAST_HOST_ID = "mathpaste-toast";
 
 // ─── Auto-start ──────────────────────────────────────────────────────────────
 // The UI toggle and format selection are shared across every tab via
@@ -289,7 +345,8 @@ async function applyPillTheme() {
     const host = document.getElementById("toggle-options-container");
     if (!host) return;
     const theme = await getStoredTheme();
-    host.dataset.theme = resolveTheme(theme);
+    lastTheme = resolveTheme(theme);
+    host.dataset.theme = lastTheme;
 }
 
 // Re-initializes whenever the extension's generation changes (see state.ts:
@@ -315,6 +372,14 @@ async function initForCurrentGeneration() {
     // now invalidated, so it would silently stop working if left in place.
     document.getElementById("toggle-options-container")?.remove();
 
+    // Drop the previous generation's report listener (same pattern as
+    // copy.ts's copy listener) so re-injection never stacks them.
+    if (typeof win.__mathpasteReportListener === "function") {
+        window.removeEventListener(COPY_REPORT_EVENT, win.__mathpasteReportListener);
+    }
+    win.__mathpasteReportListener = (e: Event) => handleCopyReport((e as CustomEvent<CopyReport>).detail);
+    window.addEventListener(COPY_REPORT_EVENT, win.__mathpasteReportListener);
+
     if (document.readyState === "loading") {
         document.addEventListener("DOMContentLoaded", autoStart);
     } else {
@@ -332,6 +397,7 @@ async function initForCurrentGeneration() {
         } else {
             document.getElementById("toggle-options-container")?.remove();
             shadowRoot = null;
+            clearWarning();
             observer?.disconnect();
             observer = null;
         }
@@ -348,6 +414,10 @@ async function initForCurrentGeneration() {
 
 function inject() {
     if (document.getElementById("toggle-options-container")) return;
+
+    // A warning in flight belongs to the pill being replaced; its timer would
+    // otherwise leave the new pill's label unrestored.
+    clearWarning();
 
     try {
         const host = document.createElement("div");
@@ -408,8 +478,32 @@ function buildToggle(): HTMLElement {
     label.textContent = "–";
 
     pill.appendChild(logo);
+    const msg = document.createElement("span");
+    msg.id = "mp-msg";
+
+    // Live region: announces the copy warning (pill.mp-warn) politely. Only
+    // the warning lives in it — the format label sits outside, so a format
+    // change is never announced as a status. Empty while there's no warning;
+    // during one the label is hidden and the message takes its place.
+    const status = document.createElement("span");
+    status.id = "mp-status";
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-live", "polite");
+
+    const warnText = document.createElement("span");
+    warnText.id = "mp-warn-text";
+
+    const note = document.createElement("span");
+    note.id = "mp-note";
+    note.hidden = true;
+
+    status.appendChild(warnText);
+    status.appendChild(note);
+    msg.appendChild(label);
+    msg.appendChild(status);
+
     pill.appendChild(dot);
-    pill.appendChild(label);
+    pill.appendChild(msg);
     return pill;
 }
 
@@ -496,6 +590,8 @@ function applyFormat(formatId: string, persist = true) {
         dot.style.setProperty("--mp-dot-color", fmt.color);
         dot.style.setProperty("--mp-dot-shadow", `0 0 6px ${fmt.color}88`);
     }
+    currentFormatId = formatId;
+    // Hidden while a warning shows; it reappears with this abbr on expiry.
     if (label) { label.textContent = fmt.abbr; }
 
     for (const row of shadowRoot.querySelectorAll<HTMLElement>(".option-math-paste")) {
@@ -507,6 +603,153 @@ function applyFormat(formatId: string, persist = true) {
     if (persist) {
         setStoredFormat(formatId);
     }
+}
+
+// ─── Copy report acknowledgement ─────────────────────────────────────────────
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** One-line summary of a copy, or null when every equation converted exactly. */
+export function formatReportMessage(r: CopyReport): string | null {
+    const parts: string[] = [];
+    if (r.approx > 0) parts.push(`${r.approx} of ${r.total} equations approximated`);
+    if (r.unconverted > 0) parts.push(`${plural(r.unconverted, "equation")} not converted — copied as shown`);
+    return parts.length ? parts.join(" · ") : null;
+}
+
+/**
+ * Shows a copy report's warning. `detail` comes from a page-visible event,
+ * so anything that isn't a report object is ignored silently.
+ */
+function handleCopyReport(detail: unknown) {
+    if (!detail || typeof detail !== "object") return;
+    const r = detail as CopyReport;
+    const message = formatReportMessage(r);
+    if (!message) return;
+    const first: unknown = Array.isArray(r.notes) ? r.notes[0] : undefined;
+    const note = typeof first === "string" ? first : null;
+
+    const host = document.getElementById("toggle-options-container");
+    const pillVisible = !!host && host.style.display !== "none" && !!shadowRoot && shadowRoot.host === host;
+    if (pillVisible) showPillWarning(message, note);
+    else showToast(message, note);
+}
+
+function clearWarning() {
+    if (warnTimer) { clearTimeout(warnTimer); warnTimer = null; }
+}
+
+function showPillWarning(message: string, note: string | null) {
+    const root = shadowRoot;
+    if (!root) return;
+    const pill  = root.getElementById("toggle-math-paste");
+    const label = root.getElementById("mp-label");
+    const warnText = root.getElementById("mp-warn-text");
+    const noteEl = root.getElementById("mp-note");
+    if (!pill || !label || !warnText || !noteEl) return;
+
+    clearWarning();
+    pill.classList.add("mp-warn");
+    label.hidden = true;
+    warnText.textContent = message;
+    noteEl.textContent = note ?? "";
+    noteEl.hidden = !note;
+
+    warnTimer = setTimeout(() => {
+        warnTimer = null;
+        // Re-resolve from the current root: the pill may have been rebuilt.
+        const r = shadowRoot;
+        if (!r) return;
+        r.getElementById("toggle-math-paste")?.classList.remove("mp-warn");
+        const w = r.getElementById("mp-warn-text");
+        if (w) w.textContent = "";
+        const n = r.getElementById("mp-note");
+        if (n) { n.textContent = ""; n.hidden = true; }
+        const l = r.getElementById("mp-label");
+        if (l) {
+            l.textContent = currentFormatId && FORMATS[currentFormatId] ? FORMATS[currentFormatId].abbr : "–";
+            l.hidden = false;
+        }
+    }, WARNING_MS);
+}
+
+const TOAST_CSS = `
+* { box-sizing: border-box; }
+:host {
+    display: block;
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    max-width: 340px;
+    z-index: 2147483647;
+    font-family: 'Courier New', Consolas, 'Lucida Console', monospace;
+${LIGHT_TOKENS}}
+:host([data-theme="dark"]) {
+${DARK_TOKENS}}
+#mp-toast {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 9px 14px;
+    border-radius: 12px;
+    background: var(--mp-pill-bg);
+    border: 1px solid var(--mp-pill-border);
+    box-shadow: var(--mp-pill-shadow);
+    color: var(--mp-text);
+    font-size: 11px;
+    font-weight: 700;
+}
+#mp-toast .mp-dot { margin-top: 3px; background: var(--mp-amber); box-shadow: 0 0 6px var(--mp-amber); }
+#mp-toast-msg { display: flex; flex-direction: column; min-width: 0; }
+#mp-toast-msg span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#mp-toast-note { font-size: 9px; font-weight: 400; color: var(--mp-text-muted); }
+`;
+
+function showToast(message: string, note: string | null) {
+    if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
+    document.getElementById(TOAST_HOST_ID)?.remove();
+
+    const host = document.createElement("div");
+    host.id = TOAST_HOST_ID;
+    const root = host.attachShadow({ mode: "open" });
+
+    const style = document.createElement("style");
+    style.textContent = TOAST_CSS;
+
+    const box = document.createElement("div");
+    box.id = "mp-toast";
+    const dot = document.createElement("span");
+    dot.className = "mp-dot";
+    const msg = document.createElement("div");
+    msg.id = "mp-toast-msg";
+    msg.setAttribute("role", "status");
+    msg.setAttribute("aria-live", "polite");
+    const line = document.createElement("span");
+    line.textContent = message;
+    msg.appendChild(line);
+    if (note) {
+        const n = document.createElement("span");
+        n.id = "mp-toast-note";
+        n.textContent = note;
+        msg.appendChild(n);
+    }
+    box.appendChild(dot);
+    box.appendChild(msg);
+    root.appendChild(style);
+    root.appendChild(box);
+    // Start from the last resolved theme to avoid a flash, then confirm
+    // (same resolution as applyPillTheme).
+    if (lastTheme) host.dataset.theme = lastTheme;
+    // A page may have no <body> (e.g. a frameset, or an XML document).
+    const parent = document.body ?? document.documentElement;
+    if (!parent) return;
+    parent.appendChild(host);
+    getStoredTheme().then((t) => { lastTheme = resolveTheme(t); host.dataset.theme = lastTheme; });
+
+    toastTimer = setTimeout(() => {
+        toastTimer = null;
+        host.remove();
+    }, WARNING_MS);
 }
 
 // ─── Hover ───────────────────────────────────────────────────────────────────

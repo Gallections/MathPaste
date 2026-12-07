@@ -57,16 +57,26 @@ function isInjectableUrl(url) {
     return url.startsWith('http://') || url.startsWith('https://');
 }
 
-// Keep this file list in sync with manifest.json's content_scripts entry —
+// Keep these file lists in sync with manifest.json's content_scripts entries —
 // both the copy interceptor AND the pill UI need re-injecting into tabs that
 // were already open before install/reload; otherwise the pill never appears
 // there until the user manually refreshes.
+//
+// The second entry is the MAIN-world MathJax bridge (its own content_scripts
+// entry with "world": "MAIN"): it reads window.MathJax for the copy handler.
 function injectContentScript(tabId) {
     chrome.scripting.executeScript({
         target: { tabId },
         files: ['src/copy.js', 'src/frontend.js']
     }).catch(err => {
         console.error('Failed to inject content scripts:', err);
+    });
+    chrome.scripting.executeScript({
+        target: { tabId },
+        files: ['src/mathjaxBridge.js'],
+        world: 'MAIN'
+    }).catch(err => {
+        console.error('Failed to inject the MathJax bridge:', err);
     });
 }
 

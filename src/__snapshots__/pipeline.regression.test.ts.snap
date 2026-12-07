@@ -1,0 +1,657 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`copy pipeline regression snapshots > chatgptStyle > math_paste_AsciiMath 1`] = `
+{
+  "html": "<html><body>sum_(i=1)^n i</body></html>",
+  "plain": "sum_(i=1)^n i",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > chatgptStyle > math_paste_LaTex 1`] = `
+{
+  "html": "<html><body>\\sum_{i=1}^n i</body></html>",
+  "plain": "\\sum_{i=1}^n i",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > chatgptStyle > math_paste_Markdown 1`] = `
+{
+  "html": "",
+  "plain": "$$\\sum_{i=1}^n i$$",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > chatgptStyle > math_paste_MathJax 1`] = `
+{
+  "html": "<html><body>\\[\\sum_{i=1}^n i\\]</body></html>",
+  "plain": "\\[\\sum_{i=1}^n i\\]",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > chatgptStyle > math_paste_MediaWiki 1`] = `
+{
+  "html": "<html><body>&lt;math display="block"&gt;\\sum_{i=1}^n i&lt;/math&gt;</body></html>",
+  "plain": "<math display="block">\\sum_{i=1}^n i</math>",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > chatgptStyle > math_paste_None 1`] = `
+{
+  "html": "",
+  "plain": "",
+  "prevented": false,
+}
+`;
+
+exports[`copy pipeline regression snapshots > chatgptStyle > math_paste_Obsidian 1`] = `
+{
+  "html": "<html><body>$$\\sum_{i=1}^n i$$</body></html>",
+  "plain": "$$\\sum_{i=1}^n i$$",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > chatgptStyle > math_paste_Typst 1`] = `
+{
+  "html": "<html><body>$ sum_(i=1)^n i $</body></html>",
+  "plain": "$ sum_(i=1)^n i $",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > chatgptStyle > math_paste_Word 1`] = `
+{
+  "html": "<html><body><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>y</mi></mrow><annotation encoding="application/x-tex">\\sum_{i=1}^n i</annotation></semantics></math></body></html>",
+  "plain": "y\\sum_{i=1}^n i",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > katexDisplay > math_paste_AsciiMath 1`] = `
+{
+  "html": "<html><body>(a)/(b)+x^2</body></html>",
+  "plain": "(a)/(b)+x^2",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > katexDisplay > math_paste_LaTex 1`] = `
+{
+  "html": "<html><body>\\frac{a}{b}+x^2</body></html>",
+  "plain": "\\frac{a}{b}+x^2",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > katexDisplay > math_paste_Markdown 1`] = `
+{
+  "html": "",
+  "plain": "$$\\frac{a}{b}+x^2$$",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > katexDisplay > math_paste_MathJax 1`] = `
+{
+  "html": "<html><body>\\[\\frac{a}{b}+x^2\\]</body></html>",
+  "plain": "\\[\\frac{a}{b}+x^2\\]",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > katexDisplay > math_paste_MediaWiki 1`] = `
+{
+  "html": "<html><body>&lt;math display="block"&gt;\\frac{a}{b}+x^2&lt;/math&gt;</body></html>",
+  "plain": "<math display="block">\\frac{a}{b}+x^2</math>",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > katexDisplay > math_paste_None 1`] = `
+{
+  "html": "",
+  "plain": "",
+  "prevented": false,
+}
+`;
+
+exports[`copy pipeline regression snapshots > katexDisplay > math_paste_Obsidian 1`] = `
+{
+  "html": "<html><body>$$\\frac{a}{b}+x^2$$</body></html>",
+  "plain": "$$\\frac{a}{b}+x^2$$",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > katexDisplay > math_paste_Typst 1`] = `
+{
+  "html": "<html><body>$ frac(a, b)+x^2 $</body></html>",
+  "plain": "$ frac(a, b)+x^2 $",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > katexDisplay > math_paste_Word 1`] = `
+{
+  "html": "<html><body><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>ab</mi></mrow><annotation encoding="application/x-tex">\\frac{a}{b}+x^2</annotation></semantics></math></body></html>",
+  "plain": "ab\\frac{a}{b}+x^2",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > katexHtmlOnly > math_paste_AsciiMath 1`] = `
+{
+  "html": "<html><body>(d)/(dx)</body></html>",
+  "plain": "(d)/(dx)",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > katexHtmlOnly > math_paste_LaTex 1`] = `
+{
+  "html": "<html><body>\\frac{d}{dx}</body></html>",
+  "plain": "\\frac{d}{dx}",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > katexHtmlOnly > math_paste_Markdown 1`] = `
+{
+  "html": "",
+  "plain": "$$\\frac{d}{dx}$$",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > katexHtmlOnly > math_paste_MathJax 1`] = `
+{
+  "html": "<html><body>\\[\\frac{d}{dx}\\]</body></html>",
+  "plain": "\\[\\frac{d}{dx}\\]",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > katexHtmlOnly > math_paste_MediaWiki 1`] = `
+{
+  "html": "<html><body>&lt;math display="block"&gt;\\frac{d}{dx}&lt;/math&gt;</body></html>",
+  "plain": "<math display="block">\\frac{d}{dx}</math>",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > katexHtmlOnly > math_paste_None 1`] = `
+{
+  "html": "",
+  "plain": "",
+  "prevented": false,
+}
+`;
+
+exports[`copy pipeline regression snapshots > katexHtmlOnly > math_paste_Obsidian 1`] = `
+{
+  "html": "<html><body>$$\\frac{d}{dx}$$</body></html>",
+  "plain": "$$\\frac{d}{dx}$$",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > katexHtmlOnly > math_paste_Typst 1`] = `
+{
+  "html": "<html><body>$ frac(d, d x) $</body></html>",
+  "plain": "$ frac(d, d x) $",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > katexHtmlOnly > math_paste_Word 1`] = `
+{
+  "html": "<html><body><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mfrac><mi>d</mi><mi>d</mi><mi>x</mi></mfrac></mrow></math></body></html>",
+  "plain": "ddx",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > katexInline > math_paste_AsciiMath 1`] = `
+{
+  "html": "<html><body>E=mc^2</body></html>",
+  "plain": "E=mc^2",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > katexInline > math_paste_LaTex 1`] = `
+{
+  "html": "<html><body>E=mc^2</body></html>",
+  "plain": "E=mc^2",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > katexInline > math_paste_Markdown 1`] = `
+{
+  "html": "",
+  "plain": "$E=mc^2$",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > katexInline > math_paste_MathJax 1`] = `
+{
+  "html": "<html><body>\\(E=mc^2\\)</body></html>",
+  "plain": "\\(E=mc^2\\)",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > katexInline > math_paste_MediaWiki 1`] = `
+{
+  "html": "<html><body>&lt;math&gt;E=mc^2&lt;/math&gt;</body></html>",
+  "plain": "<math>E=mc^2</math>",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > katexInline > math_paste_None 1`] = `
+{
+  "html": "",
+  "plain": "",
+  "prevented": false,
+}
+`;
+
+exports[`copy pipeline regression snapshots > katexInline > math_paste_Obsidian 1`] = `
+{
+  "html": "<html><body>$E=mc^2$</body></html>",
+  "plain": "$E=mc^2$",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > katexInline > math_paste_Typst 1`] = `
+{
+  "html": "<html><body>$E=m c^2$</body></html>",
+  "plain": "$E=m c^2$",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > katexInline > math_paste_Word 1`] = `
+{
+  "html": "<html><body><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>E</mi></mrow><annotation encoding="application/x-tex">E=mc^2</annotation></semantics></math></body></html>",
+  "plain": "EE=mc^2",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > mathjaxDisplayTex > math_paste_AsciiMath 1`] = `
+{
+  "html": "<html><body>int_0^1 x dx</body></html>",
+  "plain": "int_0^1 x dx",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > mathjaxDisplayTex > math_paste_LaTex 1`] = `
+{
+  "html": "<html><body>\\int_0^1 x\\,dx</body></html>",
+  "plain": "\\int_0^1 x\\,dx",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > mathjaxDisplayTex > math_paste_Markdown 1`] = `
+{
+  "html": "",
+  "plain": "$$\\int_0^1 x\\,dx$$",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > mathjaxDisplayTex > math_paste_MathJax 1`] = `
+{
+  "html": "<html><body>\\[\\int_0^1 x\\,dx\\]</body></html>",
+  "plain": "\\[\\int_0^1 x\\,dx\\]",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > mathjaxDisplayTex > math_paste_MediaWiki 1`] = `
+{
+  "html": "<html><body>&lt;math display="block"&gt;\\int_0^1 x\\,dx&lt;/math&gt;</body></html>",
+  "plain": "<math display="block">\\int_0^1 x\\,dx</math>",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > mathjaxDisplayTex > math_paste_None 1`] = `
+{
+  "html": "",
+  "plain": "",
+  "prevented": false,
+}
+`;
+
+exports[`copy pipeline regression snapshots > mathjaxDisplayTex > math_paste_Obsidian 1`] = `
+{
+  "html": "<html><body>$$\\int_0^1 x\\,dx$$</body></html>",
+  "plain": "$$\\int_0^1 x\\,dx$$",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > mathjaxDisplayTex > math_paste_Typst 1`] = `
+{
+  "html": "<html><body>$ integral_0^1 x thin d x $</body></html>",
+  "plain": "$ integral_0^1 x thin d x $",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > mathjaxDisplayTex > math_paste_Word 1`] = `
+{
+  "html": "<html><body><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mi>x</mi><annotation encoding="application/x-tex">\\int_0^1 x\\,dx</annotation></semantics></math></body></html>",
+  "plain": "x\\int_0^1 x\\,dx",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > mathjaxNoAnnotation > math_paste_AsciiMath 1`] = `
+{
+  "html": "",
+  "plain": "",
+  "prevented": false,
+}
+`;
+
+exports[`copy pipeline regression snapshots > mathjaxNoAnnotation > math_paste_LaTex 1`] = `
+{
+  "html": "",
+  "plain": "",
+  "prevented": false,
+}
+`;
+
+exports[`copy pipeline regression snapshots > mathjaxNoAnnotation > math_paste_Markdown 1`] = `
+{
+  "html": "",
+  "plain": "z",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > mathjaxNoAnnotation > math_paste_MathJax 1`] = `
+{
+  "html": "",
+  "plain": "",
+  "prevented": false,
+}
+`;
+
+exports[`copy pipeline regression snapshots > mathjaxNoAnnotation > math_paste_MediaWiki 1`] = `
+{
+  "html": "",
+  "plain": "",
+  "prevented": false,
+}
+`;
+
+exports[`copy pipeline regression snapshots > mathjaxNoAnnotation > math_paste_None 1`] = `
+{
+  "html": "",
+  "plain": "",
+  "prevented": false,
+}
+`;
+
+exports[`copy pipeline regression snapshots > mathjaxNoAnnotation > math_paste_Obsidian 1`] = `
+{
+  "html": "",
+  "plain": "",
+  "prevented": false,
+}
+`;
+
+exports[`copy pipeline regression snapshots > mathjaxNoAnnotation > math_paste_Typst 1`] = `
+{
+  "html": "",
+  "plain": "",
+  "prevented": false,
+}
+`;
+
+exports[`copy pipeline regression snapshots > mathjaxNoAnnotation > math_paste_Word 1`] = `
+{
+  "html": "",
+  "plain": "",
+  "prevented": false,
+}
+`;
+
+exports[`copy pipeline regression snapshots > partialSelection > math_paste_AsciiMath 1`] = `
+{
+  "html": "<html><body>x^2<p>Tail</p></body></html>",
+  "plain": "x^2Tail",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > partialSelection > math_paste_LaTex 1`] = `
+{
+  "html": "<html><body>x^2<p>Tail</p></body></html>",
+  "plain": "x^2Tail",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > partialSelection > math_paste_Markdown 1`] = `
+{
+  "html": "",
+  "plain": "$$x^2$$
+
+Tail",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > partialSelection > math_paste_MathJax 1`] = `
+{
+  "html": "<html><body>\\[x^2\\]<p>Tail</p></body></html>",
+  "plain": "\\[x^2\\]Tail",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > partialSelection > math_paste_MediaWiki 1`] = `
+{
+  "html": "<html><body>&lt;math display="block"&gt;x^2&lt;/math&gt;<p>Tail</p></body></html>",
+  "plain": "<math display="block">x^2</math>Tail",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > partialSelection > math_paste_None 1`] = `
+{
+  "html": "",
+  "plain": "",
+  "prevented": false,
+}
+`;
+
+exports[`copy pipeline regression snapshots > partialSelection > math_paste_Obsidian 1`] = `
+{
+  "html": "<html><body>$$x^2$$<p>Tail</p></body></html>",
+  "plain": "$$x^2$$Tail",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > partialSelection > math_paste_Typst 1`] = `
+{
+  "html": "<html><body>$ x^2 $<p>Tail</p></body></html>",
+  "plain": "$ x^2 $Tail",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > partialSelection > math_paste_Word 1`] = `
+{
+  "html": "<html><body><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi></mrow><annotation encoding="application/x-tex">x^2</annotation></semantics></math><p>Tail</p></body></html>",
+  "plain": "xx^2Tail",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > partialSelectionHtmlOnly > math_paste_AsciiMath 1`] = `
+{
+  "html": "<html><body>(d)/(dx)<p>Tail</p></body></html>",
+  "plain": "(d)/(dx)Tail",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > partialSelectionHtmlOnly > math_paste_LaTex 1`] = `
+{
+  "html": "<html><body>\\frac{d}{dx}<p>Tail</p></body></html>",
+  "plain": "\\frac{d}{dx}Tail",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > partialSelectionHtmlOnly > math_paste_Markdown 1`] = `
+{
+  "html": "",
+  "plain": "$$\\frac{d}{dx}$$
+
+Tail",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > partialSelectionHtmlOnly > math_paste_MathJax 1`] = `
+{
+  "html": "<html><body>\\[\\frac{d}{dx}\\]<p>Tail</p></body></html>",
+  "plain": "\\[\\frac{d}{dx}\\]Tail",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > partialSelectionHtmlOnly > math_paste_MediaWiki 1`] = `
+{
+  "html": "<html><body>&lt;math display="block"&gt;\\frac{d}{dx}&lt;/math&gt;<p>Tail</p></body></html>",
+  "plain": "<math display="block">\\frac{d}{dx}</math>Tail",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > partialSelectionHtmlOnly > math_paste_None 1`] = `
+{
+  "html": "",
+  "plain": "",
+  "prevented": false,
+}
+`;
+
+exports[`copy pipeline regression snapshots > partialSelectionHtmlOnly > math_paste_Obsidian 1`] = `
+{
+  "html": "<html><body>$$\\frac{d}{dx}$$<p>Tail</p></body></html>",
+  "plain": "$$\\frac{d}{dx}$$Tail",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > partialSelectionHtmlOnly > math_paste_Typst 1`] = `
+{
+  "html": "<html><body>$ frac(d, d x) $<p>Tail</p></body></html>",
+  "plain": "$ frac(d, d x) $Tail",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > partialSelectionHtmlOnly > math_paste_Word 1`] = `
+{
+  "html": "<html><body><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mfrac><mi>d</mi><mi>d</mi><mi>x</mi></mfrac></mrow></math><p>Tail</p></body></html>",
+  "plain": "ddxTail",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > proseMixed > math_paste_AsciiMath 1`] = `
+{
+  "html": "<html><body><p>Given a^2 we get:</p>a^2+b^2=c^2<p>Done.</p></body></html>",
+  "plain": "Given a^2 we get:a^2+b^2=c^2Done.",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > proseMixed > math_paste_LaTex 1`] = `
+{
+  "html": "<html><body><p>Given a^2 we get:</p>a^2+b^2=c^2<p>Done.</p></body></html>",
+  "plain": "Given a^2 we get:a^2+b^2=c^2Done.",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > proseMixed > math_paste_Markdown 1`] = `
+{
+  "html": "",
+  "plain": "Given $a^2$ we get:
+
+$$a^2+b^2=c^2$$
+
+Done.",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > proseMixed > math_paste_MathJax 1`] = `
+{
+  "html": "<html><body><p>Given \\(a^2\\) we get:</p>\\[a^2+b^2=c^2\\]<p>Done.</p></body></html>",
+  "plain": "Given \\(a^2\\) we get:\\[a^2+b^2=c^2\\]Done.",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > proseMixed > math_paste_MediaWiki 1`] = `
+{
+  "html": "<html><body><p>Given &lt;math&gt;a^2&lt;/math&gt; we get:</p>&lt;math display="block"&gt;a^2+b^2=c^2&lt;/math&gt;<p>Done.</p></body></html>",
+  "plain": "Given <math>a^2</math> we get:<math display="block">a^2+b^2=c^2</math>Done.",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > proseMixed > math_paste_None 1`] = `
+{
+  "html": "",
+  "plain": "",
+  "prevented": false,
+}
+`;
+
+exports[`copy pipeline regression snapshots > proseMixed > math_paste_Obsidian 1`] = `
+{
+  "html": "<html><body><p>Given $a^2$ we get:</p>$$a^2+b^2=c^2$$<p>Done.</p></body></html>",
+  "plain": "Given $a^2$ we get:$$a^2+b^2=c^2$$Done.",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > proseMixed > math_paste_Typst 1`] = `
+{
+  "html": "<html><body><p>Given $a^2$ we get:</p>$ a^2+b^2=c^2 $<p>Done.</p></body></html>",
+  "plain": "Given $a^2$ we get:$ a^2+b^2=c^2 $Done.",
+  "prevented": true,
+}
+`;
+
+exports[`copy pipeline regression snapshots > proseMixed > math_paste_Word 1`] = `
+{
+  "html": "<html><body><p>Given <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi></mrow><annotation encoding="application/x-tex">a^2</annotation></semantics></math> we get:</p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>abc</mi></mrow><annotation encoding="application/x-tex">a^2+b^2=c^2</annotation></semantics></math><p>Done.</p></body></html>",
+  "plain": "Given aa^2 we get:abca^2+b^2=c^2Done.",
+  "prevented": true,
+}
+`;

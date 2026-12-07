@@ -1,0 +1,196 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import { katexAdapter } from './katex';
+import { findRoots, extractHit } from '../resolve';
+import { katexHtmlToLatex } from '../../katexHtmlToLatex';
+import {
+    makeKatexDisplay, makeKatexInline, makeChatGptStyleBlock, makeMjxDisplay,
+    KATEX_HTML_ONLY_FRAC, htmlToElement,
+} from '../../testHelpers/katexFixtures';
+
+beforeEach(() => {
+    document.body.innerHTML = '';
+});
+
+describe('katexAdapter metadata', () => {
+    it('has the agreed id, priority and selector', () => {
+        expect(katexAdapter.id).toBe('katex');
+        expect(katexAdapter.priority).toBe(70);
+        expect(katexAdapter.selector).toBe('.katex-display, .katex');
+    });
+});
+
+describe('katexAdapter.rootOf', () => {
+    it('returns the outermost matching ancestor-or-self', () => {
+        const el = makeKatexDisplay('x');
+        const inner = el.querySelector('.katex')!;
+        expect(katexAdapter.rootOf(inner)).toBe(el);
+        expect(katexAdapter.rootOf(el)).toBe(el);
+        expect(katexAdapter.rootOf(el.querySelector('annotation')!)).toBe(el);
+    });
+
+    it('returns the element itself for a bare .katex', () => {
+        const k = makeKatexInline('x');
+        expect(katexAdapter.rootOf(k)).toBe(k);
+    });
+
+    it('does not claim MathJax output (mjx-container belongs to the mathjax adapter)', () => {
+        const m = makeMjxDisplay('x');
+        expect(katexAdapter.rootOf(m)).toBeNull();
+        expect(katexAdapter.rootOf(m.querySelector('annotation')!)).toBeNull();
+    });
+
+    it('returns null for an element outside any KaTeX container', () => {
+        const p = document.createElement('p');
+        expect(katexAdapter.rootOf(p)).toBeNull();
+    });
+
+    it('walks past non-matching wrappers to the outermost container', () => {
+        const outer = htmlToElement('<span class="katex-display"><span class="wrap"><span class="katex"></span></span></span>');
+        expect(katexAdapter.rootOf(outer.querySelector('.katex')!)).toBe(outer);
+    });
+});
+
+describe('katexAdapter.extract', () => {
+    it('annotation present → exact hit with the annotation\'s <math> as mathml', () => {
+        const el = makeKatexDisplay('  \\frac{a}{b}  ');
+        const hit = katexAdapter.extract(el)!;
+        expect(hit).toMatchObject({
+            root: el, companions: [], latex: '\\frac{a}{b}', isBlock: true,
+            fidelity: 'exact', adapter: 'katex', notes: [],
+        });
+        expect(hit.mathml).toBe(el.querySelector('math'));
+    });
+
+    it('works on a non-root element (does not rely on rootOf)', () => {
+        const el = makeKatexDisplay('x');
+        const inner = el.querySelector('.katex')!;
+        const hit = katexAdapter.extract(inner)!;
+        expect(hit.root).toBe(inner);
+        expect(hit.latex).toBe('x');
+    });
+
+    it('exact hit without a <math> ancestor has no mathml', () => {
+        const el = htmlToElement('<span class="katex"><annotation encoding="application/x-tex">y</annotation></span>');
+        const hit = katexAdapter.extract(el)!;
+        expect(hit.fidelity).toBe('exact');
+        expect(hit.mathml).toBeUndefined();
+    });
+
+    it('HTML-only → approx reconstruction with the agreed note', () => {
+        const el = htmlToElement(`<span class="katex-display">${KATEX_HTML_ONLY_FRAC}</span>`);
+        const hit = katexAdapter.extract(el)!;
+        expect(hit).toMatchObject({
+            root: el, companions: [], fidelity: 'approx', adapter: 'katex', isBlock: true,
+            notes: ['reconstructed from rendered layout'],
+        });
+        expect(hit.latex).toBe(katexHtmlToLatex(el).trim());
+        expect(hit.latex).toContain('\\frac');
+        expect(hit.mathml).toBeUndefined();
+    });
+
+    it('empty annotation → falls back to reconstruction', () => {
+        const el = htmlToElement(
+            `<span class="katex"><span class="katex-mathml"><math><annotation encoding="application/x-tex">  </annotation></math></span>` +
+            KATEX_HTML_ONLY_FRAC.replace('<span class="katex">', ''),
+        );
+        const hit = katexAdapter.extract(el)!;
+        expect(hit.fidelity).toBe('approx');
+        expect(hit.latex).toContain('\\frac');
+    });
+
+    it('nothing usable → null', () => {
+        const el = document.createElement('span');
+        el.className = 'katex-display';
+        expect(katexAdapter.extract(el)).toBeNull();
+        expect(katexAdapter.extract(makeKatexDisplay(''))).toBeNull();
+    });
+
+    it('uses the first TeX annotation, ignoring other encodings', () => {
+        const el = htmlToElement(
+            '<span class="katex"><math><semantics><mi>x</mi>' +
+            '<annotation encoding="text/plain">plain</annotation>' +
+            '<annotation encoding="application/x-tex">tex</annotation></semantics></math></span>',
+        );
+        expect(katexAdapter.extract(el)!.latex).toBe('tex');
+    });
+
+    // Block-detection rules (formerly domUtils.computeIsBlock, now internal to the adapter).
+    describe('isBlock for every block signal', () => {
+        const cases: [string, () => HTMLElement, boolean][] = [
+            ['.katex-display', () => makeKatexDisplay('x'), true],
+            ['.katex > math[display="block"]', () => makeChatGptStyleBlock('x'), true],
+            ['inline .katex', () => makeKatexInline('x'), false],
+        ];
+        for (const [name, make, expected] of cases) {
+            it(name, () => {
+                expect(katexAdapter.extract(make())!.isBlock).toBe(expected);
+            });
+        }
+    });
+});
+
+// ─── Expected hits for the regression fixtures ────────────────────────────
+// Same fixtures as pipeline.regression.test.ts (which pins the end-to-end
+// clipboard output). Here the adapter's own hits are pinned with fixed
+// expected values: latex, block/inline, fidelity, and whether the renderer's
+// own <math> tree is supplied for the Word path.
+
+const mathml = (tex: string, shown: string, display?: string) =>
+    `<span class="katex-mathml"><math${display ? ` display="${display}"` : ''}><semantics><mrow><mi>${shown}</mi></mrow>` +
+    `<annotation encoding="application/x-tex">${tex}</annotation></semantics></math></span>`;
+
+type Expected = { latex: string; isBlock: boolean; fidelity: 'exact' | 'approx'; mathml: boolean } | null;
+
+const FIXTURES: Record<string, { html: string; hits: Expected[] }> = {
+    katexDisplay: {
+        html: `<span class="katex-display"><span class="katex">${mathml('\\frac{a}{b}+x^2', 'ab', 'block')}<span class="katex-html" aria-hidden="true"><span class="base"><span class="mord mathnormal">ab</span></span></span></span></span>`,
+        hits: [{ latex: '\\frac{a}{b}+x^2', isBlock: true, fidelity: 'exact', mathml: true }],
+    },
+    katexInline: {
+        html: `<span class="katex">${mathml('E=mc^2', 'E')}<span class="katex-html" aria-hidden="true"><span class="base"><span class="mord mathnormal">E</span></span></span></span>`,
+        hits: [{ latex: 'E=mc^2', isBlock: false, fidelity: 'exact', mathml: true }],
+    },
+    chatgptStyle: {
+        html: '<span class="katex"><math display="block"><semantics><mrow><mi>y</mi></mrow><annotation encoding="application/x-tex">\\sum_{i=1}^n i</annotation></semantics></math></span>',
+        hits: [{ latex: '\\sum_{i=1}^n i', isBlock: true, fidelity: 'exact', mathml: true }],
+    },
+    katexHtmlOnly: {
+        html: `<span class="katex-display">${KATEX_HTML_ONLY_FRAC}</span>`,
+        hits: [{ latex: '\\frac{d}{dx}', isBlock: true, fidelity: 'approx', mathml: false }],
+    },
+    mathjaxDisplayTex: {
+        html: '<mjx-container class="MathJax" display="true"><mjx-math>x</mjx-math><mjx-assistive-mml><math><semantics><mi>x</mi><annotation encoding="application/x-tex">\\int_0^1 x\\,dx</annotation></semantics></math></mjx-assistive-mml></mjx-container>',
+        hits: [{ latex: '\\int_0^1 x\\,dx', isBlock: true, fidelity: 'exact', mathml: true }],
+    },
+    mathjaxNoAnnotation: {
+        html: '<mjx-container class="MathJax" display="true"><mjx-math>z</mjx-math></mjx-container>',
+        // Intentional (Task 11): MathJax output is no longer rebuilt from its
+        // layout; with no TeX source the mathjax adapter yields nothing.
+        hits: [null],
+    },
+    proseMixed: {
+        html: `<p>Given <span class="katex">${mathml('a^2', 'a')}<span class="katex-html" aria-hidden="true"><span class="base"><span class="mord mathnormal">a</span></span></span></span> we get:</p>` +
+            `<span class="katex-display"><span class="katex">${mathml('a^2+b^2=c^2', 'abc', 'block')}<span class="katex-html" aria-hidden="true"><span class="base"><span class="mord mathnormal">abc</span></span></span></span></span><p>Done.</p>`,
+        hits: [
+            { latex: 'a^2', isBlock: false, fidelity: 'exact', mathml: true },
+            { latex: 'a^2+b^2=c^2', isBlock: true, fidelity: 'exact', mathml: true },
+        ],
+    },
+};
+
+describe('hits for the regression fixtures', () => {
+    for (const [name, { html, hits: expected }] of Object.entries(FIXTURES)) {
+        it(name, () => {
+            const body = document.createElement('div');
+            body.innerHTML = html;
+            const hits = findRoots(body).map(extractHit);
+            expect(hits.map(h => h && {
+                latex: h.latex, isBlock: h.isBlock, fidelity: h.fidelity, mathml: h.mathml !== undefined,
+            })).toEqual(expected);
+            for (const h of hits) {
+                // The supplied tree is the root's own <math> (not a clone).
+                if (h?.mathml) expect(h.mathml).toBe(h.root.querySelector('math'));
+            }
+        });
+    }
+});

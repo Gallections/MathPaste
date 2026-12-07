@@ -21,6 +21,18 @@ describe('katexHtmlToLatex', () => {
         expect(katexHtmlToLatex(katex('<span class="mord mathnormal">x</span>'))).toBe('x');
     });
 
+    it('maps Greek per Unicode convention and never emits non-existent \\Alpha-style commands', () => {
+        const out = katexHtmlToLatex(katex(
+            '<span class="mord mathnormal">φ</span><span class="mord mathnormal">ϕ</span>'
+            + '<span class="mord mathnormal">ε</span><span class="mord">Α</span>'
+        ));
+        expect(out).toContain('\\varphi');
+        expect(out).toContain('\\phi');
+        expect(out).toContain('\\varepsilon');
+        expect(out).toContain('\\mathrm{A}');
+        expect(out).not.toContain('\\Alpha');
+    });
+
     it('maps the Unicode minus sign back to a plain hyphen', () => {
         expect(katexHtmlToLatex(katex(
             '<span class="mord">5</span><span class="mbin">\u2212</span><span class="mord">3</span>'

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { latexToMathML } from './latexToMathML';
+import { latexToMathML, latexToMathMLReport } from './latexToMathML';
 
 // Unwraps the outer <math ...><mrow>...</mrow></math> wrapper for terser
 // assertions on the interesting inner content.
@@ -177,4 +177,85 @@ describe('latexToMathML — graceful degradation', () => {
     it('does not loop forever on a stray, argument-less script token', () => {
         expect(() => inner('^')).not.toThrow();
     });
+});
+
+describe('latexToMathMLReport — degradation reporting', () => {
+    const degraded = (latex: string) => latexToMathMLReport(latex, false).degraded;
+
+    it('reports nothing for fully supported input', () => {
+        expect(degraded('x^2')).toEqual([]);
+        expect(degraded('\\frac{\\alpha}{\\sqrt[3]{x}} \\leq \\sum_{i=1}^n \\hat{y}_i')).toEqual([]);
+        expect(degraded('\\text{if } \\left( a \\right) \\quad \\sin x')).toEqual([]);
+    });
+
+    it('reports dropped font styling', () => {
+        expect(degraded('\\mathbb{R}')).toEqual(['\\mathbb']);
+        expect(degraded('\\mathbf{v} + \\mathcal{F} + \\boldsymbol{\\mu}'))
+            .toEqual(['\\mathbf', '\\mathcal', '\\boldsymbol']);
+    });
+
+    it('reports a flattened environment as \\begin{name}', () => {
+        expect(degraded('\\begin{pmatrix}a & b\\end{pmatrix}')).toEqual(['\\begin{pmatrix}']);
+    });
+
+    it('reports unrecognised commands, with or without an argument', () => {
+        expect(degraded('\\madeUpWrapper{x} + \\totallyMadeUp')).toEqual(['\\madeUpWrapper', '\\totallyMadeUp']);
+    });
+
+    it('de-duplicates within one equation, first-seen order', () => {
+        expect(degraded('\\mathbb{R} \\foo \\mathbb{C} \\foo')).toEqual(['\\mathbb', '\\foo']);
+    });
+
+    it('returns the same xml as latexToMathML', () => {
+        for (const [tex, block] of [['\\mathbb{R}', false], ['\\frac{a}{b}', true], ['\\begin{matrix}x\\end{matrix}', false]] as const) {
+            expect(latexToMathMLReport(tex, block).xml).toBe(latexToMathML(tex, block));
+        }
+    });
+
+    it('does not report presentational no-ops', () => {
+        expect(degraded('\\displaystyle \\sum\\limits_{i=1}^n x_i')).toEqual([]);
+        expect(degraded('\\textstyle a \\scriptstyle b \\scriptscriptstyle c \\sum\\nolimits_i')).toEqual([]);
+        expect(degraded('\\bigl( x \\bigr) \\Big[ y \\Bigm| z \\Bigg]')).toEqual([]);
+        expect(degraded('\\left\\langle a \\right\\rangle')).toEqual([]);
+    });
+
+    it('reports only the environment, not the row breaks inside it', () => {
+        expect(degraded('\\begin{pmatrix}a & b \\\\ c & d\\end{pmatrix}')).toEqual(['\\begin{pmatrix}']);
+    });
+
+    it('still reports a row break outside any environment', () => {
+        expect(degraded('a \\\\ b')).toEqual(['\\\\']);
+    });
+});
+
+describe('latexToMathML — presentational no-ops keep the output correct', () => {
+    it('\\limits leaves the scripts on the big operator', () => {
+        expect(inner('\\displaystyle \\sum\\limits_{i=1}^n x_i')).toBe(inner('\\sum_{i=1}^n x_i'));
+        expect(inner('\\int\\nolimits_0^1')).toBe(inner('\\int_0^1'));
+    });
+
+    it('delimiter sizing commands drop out', () => {
+        expect(inner('\\bigl( x \\bigr)')).toBe(inner('( x )'));
+    });
+});
+
+// R15 accuracy: bare square brackets used to be dropped as unknown commands,
+// and a top-level `]` ended parsing — everything after it was silently lost.
+describe('latexToMathML — square brackets', () => {
+    it('keeps brackets and the content after them', () => {
+        expect(inner('[a,b] + c')).toBe('<mo>[</mo><mi>a</mi><mo>,</mo><mi>b</mi><mo>]</mo><mo>+</mo><mi>c</mi>');
+        expect(degraded('[a,b] + c')).toEqual([]);
+    });
+
+    it('keeps brackets inside a group', () => {
+        expect(inner('x_{[1]}')).toBe('<msub><mrow><mi>x</mi></mrow><mrow><mo>[</mo><mn>1</mn><mo>]</mo></mrow></msub>');
+    });
+
+    it('still reads \\sqrt[n] as the root degree', () => {
+        expect(inner('\\sqrt[3]{x} + [y]')).toBe('<mroot><mi>x</mi><mrow><mn>3</mn></mrow></mroot><mo>+</mo><mo>[</mo><mi>y</mi><mo>]</mo>');
+    });
+
+    function degraded(latex: string) {
+        return latexToMathMLReport(latex, false).degraded;
+    }
 });

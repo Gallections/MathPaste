@@ -1,0 +1,74 @@
+[
+  {
+    "name": "brilliant-katex",
+    "url": "https://brilliant.org/wiki/quadratic-formula/",
+    "select": ".katex-display:has(.mfrac)",
+    "format": "math_paste_LaTex",
+    "expectText": "\\dfrac"
+  },
+  {
+    "name": "brilliant-katex-partial",
+    "url": "https://brilliant.org/wiki/quadratic-formula/",
+    "select": ".katex-display:has(.mfrac)",
+    "startInside": ".katex-html",
+    "format": "math_paste_LaTex",
+    "expectText": "\\dfrac"
+  },
+  {
+    "name": "arxiv-html",
+    "url": "https://arxiv.org/html/1706.03762v7",
+    "select": "table.ltx_equation",
+    "format": "math_paste_LaTex",
+    "expectText": "\\mathrm{softmax}"
+  },
+  {
+    "name": "mathoverflow-mathjax2",
+    "url": "https://mathoverflow.net/questions/7584/",
+    "select": ".s-prose .MathJax",
+    "format": "math_paste_Obsidian",
+    "expectText": "$"
+  },
+  {
+    "name": "wikipedia",
+    "url": "https://en.wikipedia.org/wiki/Quadratic_formula",
+    "select": "p:has(> .mwe-math-mathml-a11y > .mwe-math-element-block)",
+    "format": "math_paste_LaTex",
+    "expectText": "\\frac{-b"
+  },
+  {
+    "name": "google-ai-mode",
+    "url": "https://www.google.com/search?q=derive+the+quadratic+formula&udm=50",
+    "select": "[data-xpm-copy-root]:has(img[data-xpm-latex*=\"frac\"])",
+    "format": "math_paste_LaTex",
+    "expectText": "\\frac",
+    "optional": true
+  },
+  {
+    "name": "proofwiki-mathjax4",
+    "url": "https://proofwiki.org/wiki/Quadratic_Formula",
+    "select": "dd > mjx-container",
+    "format": "math_paste_LaTex",
+    "expectText": "\\dfrac"
+  },
+  {
+    "name": "proofwiki-site-macro",
+    "url": "https://proofwiki.org/wiki/Quadratic_Formula",
+    "select": "p:has(> mjx-container > mjx-math[data-latex=\"a, b, c \\\\in \\\\R\"])",
+    "format": "math_paste_LaTex",
+    "expectText": "a, b, c \\in \\mathbb R"
+  },
+  {
+    "name": "jupyterbook-mathjax3-exact",
+    "url": "https://jupyterbook.org/en/stable/content/math.html",
+    "select": "div.math > mjx-container",
+    "format": "math_paste_LaTex",
+    "expectText": "\\int_0^\\infty \\frac{x^3}{e^x-1}"
+  },
+  {
+    "name": "wordpress-latex-image",
+    "url": "https://terrytao.wordpress.com/",
+    "select": "p:has(> img.latex)",
+    "format": "math_paste_LaTex",
+    "expectText": "\\mathbb{T}^3"
+  }
+]
