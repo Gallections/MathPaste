@@ -19,5 +19,12 @@
     "select": ".s-prose .MathJax",
     "format": "math_paste_Obsidian",
     "expectText": "$"
+  },
+  {
+    "name": "wikipedia",
+    "url": "https://en.wikipedia.org/wiki/Quadratic_formula",
+    "select": "p:has(> .mwe-math-mathml-a11y > .mwe-math-element-block)",
+    "format": "math_paste_LaTex",
+    "expectText": "\\frac{-b"
   }
 ]
