@@ -58,8 +58,8 @@ exports[`copy pipeline regression snapshots > chatgptStyle > math_paste_Obsidian
 
 exports[`copy pipeline regression snapshots > chatgptStyle > math_paste_Typst 1`] = `
 {
-  "html": "<html><body>$ \\sum_{i=1}^n i $</body></html>",
-  "plain": "$ \\sum_{i=1}^n i $",
+  "html": "<html><body>$ sum_(i=1)^n i $</body></html>",
+  "plain": "$ sum_(i=1)^n i $",
   "prevented": true,
 }
 `;
@@ -130,8 +130,8 @@ exports[`copy pipeline regression snapshots > katexDisplay > math_paste_Obsidian
 
 exports[`copy pipeline regression snapshots > katexDisplay > math_paste_Typst 1`] = `
 {
-  "html": "<html><body>$ \\frac{a}{b}+x^2 $</body></html>",
-  "plain": "$ \\frac{a}{b}+x^2 $",
+  "html": "<html><body>$ frac(a, b)+x^2 $</body></html>",
+  "plain": "$ frac(a, b)+x^2 $",
   "prevented": true,
 }
 `;
@@ -202,8 +202,8 @@ exports[`copy pipeline regression snapshots > katexHtmlOnly > math_paste_Obsidia
 
 exports[`copy pipeline regression snapshots > katexHtmlOnly > math_paste_Typst 1`] = `
 {
-  "html": "<html><body>$ \\frac{d}{dx} $</body></html>",
-  "plain": "$ \\frac{d}{dx} $",
+  "html": "<html><body>$ frac(d, d x) $</body></html>",
+  "plain": "$ frac(d, d x) $",
   "prevented": true,
 }
 `;
@@ -274,8 +274,8 @@ exports[`copy pipeline regression snapshots > katexInline > math_paste_Obsidian 
 
 exports[`copy pipeline regression snapshots > katexInline > math_paste_Typst 1`] = `
 {
-  "html": "<html><body>$E=mc^2$</body></html>",
-  "plain": "$E=mc^2$",
+  "html": "<html><body>$E=m c^2$</body></html>",
+  "plain": "$E=m c^2$",
   "prevented": true,
 }
 `;
@@ -346,8 +346,8 @@ exports[`copy pipeline regression snapshots > mathjaxDisplayTex > math_paste_Obs
 
 exports[`copy pipeline regression snapshots > mathjaxDisplayTex > math_paste_Typst 1`] = `
 {
-  "html": "<html><body>$ \\int_0^1 x\\,dx $</body></html>",
-  "plain": "$ \\int_0^1 x\\,dx $",
+  "html": "<html><body>$ integral_0^1 x thin d x $</body></html>",
+  "plain": "$ integral_0^1 x thin d x $",
   "prevented": true,
 }
 `;
@@ -566,8 +566,8 @@ exports[`copy pipeline regression snapshots > partialSelectionHtmlOnly > math_pa
 
 exports[`copy pipeline regression snapshots > partialSelectionHtmlOnly > math_paste_Typst 1`] = `
 {
-  "html": "<html><body>$ \\frac{d}{dx} $<p>Tail</p></body></html>",
-  "plain": "$ \\frac{d}{dx} $Tail",
+  "html": "<html><body>$ frac(d, d x) $<p>Tail</p></body></html>",
+  "plain": "$ frac(d, d x) $Tail",
   "prevented": true,
 }
 `;

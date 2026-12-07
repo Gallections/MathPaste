@@ -1,6 +1,7 @@
 import { htmlToMarkdown } from './markdownUtils';
 import { latexToMathMLReport } from './latexToMathML';
 import { latexToAsciiMath } from './latexToAsciiMath';
+import { latexToTypst } from './latexToTypst';
 import { buildCopyReport, dispatchCopyReport, WORD_FORMAT_ID } from './copyReport';
 import {
     findRoots, intersectingRoots, extractHit, pairClonedRoots, createHitFinalizer, DEFINITION_ONLY,
@@ -86,9 +87,6 @@ async function initForCurrentGeneration() {
 // Each returns the formatted text plus anything its output conversion had to
 // drop or degrade (see FormatOutput) — that equation is then reported approx.
 
-/** Note on every Typst equation until a real LaTeX → Typst converter ships. */
-const TYPST_PASSTHROUGH_NOTE = 'Typst output is LaTeX passthrough';
-
 function exactText(text: string): FormatOutput {
     return { text, degraded: [] };
 }
@@ -106,8 +104,9 @@ function mathjaxFormat(latex: string, isBlock: boolean): FormatOutput {
 }
 
 function typstFormat(latex: string, isBlock: boolean): FormatOutput {
+    const { text, degraded } = latexToTypst(latex);
     // Typst display math requires surrounding spaces: $ expr $
-    return { text: isBlock ? `$ ${latex} $` : `$${latex}$`, degraded: [TYPST_PASSTHROUGH_NOTE] };
+    return { text: isBlock ? `$ ${text} $` : `$${text}$`, degraded };
 }
 
 function mediawikiFormat(latex: string, isBlock: boolean): FormatOutput {
@@ -470,7 +469,7 @@ function synthesizeMathMLElement(latex: string, isBlock: boolean): { el: Element
  */
 export function processPlainTextForWord(text: string): { html: string; text: string; results: ReportEntry[] } {
     const container = document.createElement("div");
-    const pattern = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|(?<!\$)\$([^$\n]+?)\$(?!\$)|\\\((.+?)\\\)/g;
+    const pattern = new RegExp(PLAIN_TEXT_MATH); // own lastIndex for the exec loop
     const results: ReportEntry[] = [];
     let lastIndex = 0;
     let match: RegExpExecArray | null;
@@ -611,33 +610,28 @@ function hasLatexDelimiters(text: string): boolean {
 }
 
 /**
- * Converts LaTeX delimiters in plain text to the target format.
- * Handles $$...$$ / \[...\] (block) and $...$ / \(...\) (inline).
- * Block patterns are matched first so $$ is not consumed by the $ rule.
+ * Every recognised plain-text math delimiter: groups 1–2 are block
+ * ($$…$$, \[…\]), 3–4 inline ($…$, \(…\)). Block alternatives come first so
+ * $$ is not taken by the $ rule. Global: callers must not share lastIndex
+ * across loops (String.replace / matchAll reset it).
  */
-function processPlainText(text: string, formatFn: FormatFn): { text: string; results: ReportEntry[] } {
-    const format = (latex: string, isBlock: boolean) => formatFn(latex.trim(), isBlock).text;
-    let result = text;
-    result = result.replace(/\$\$([\s\S]+?)\$\$/g,     (_, l) => format(l, true));
-    result = result.replace(/\\\[([\s\S]+?)\\\]/g,      (_, l) => format(l, true));
-    result = result.replace(/(?<!\$)\$([^$\n]+?)\$(?!\$)/g, (_, l) => format(l, false));
-    result = result.replace(/\\\((.+?)\\\)/g,           (_, l) => format(l, false));
-    return { text: result, results: plainTextResults(text, formatFn) };
-}
+const PLAIN_TEXT_MATH = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|(?<!\$)\$([^$\n]+?)\$(?!\$)|\\\((.+?)\\\)/g;
 
 /**
- * One report entry per delimited equation in the ORIGINAL text. The chained
- * passes above can re-match an earlier pass's output (e.g. MathJax's `\[…\]`),
- * so counting their callbacks would over-count; the output itself is left
- * exactly as those passes produce it.
+ * Converts LaTeX delimiters in plain text to the target format, with one
+ * report entry per equation. All four delimiters are matched in ONE
+ * left-to-right pass, so a format's output is never re-scanned — e.g.
+ * Typst's block `$ x $` must not be re-read as inline math.
  */
-function plainTextResults(text: string, formatFn: FormatFn): ReportEntry[] {
-    const pattern = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|(?<!\$)\$([^$\n]+?)\$(?!\$)|\\\((.+?)\\\)/g;
-    return Array.from(text.matchAll(pattern), (m): ReportEntry => {
-        const isBlock = m[1] !== undefined || m[2] !== undefined;
-        const latex = (m[1] ?? m[2] ?? m[3] ?? m[4] ?? '').trim();
-        return { hit: PLAIN_TEXT_SOURCE, degraded: formatFn(latex, isBlock).degraded };
+function processPlainText(text: string, formatFn: FormatFn): { text: string; results: ReportEntry[] } {
+    const results: ReportEntry[] = [];
+    const out = text.replace(PLAIN_TEXT_MATH, (_m, b1?: string, b2?: string, i1?: string, i2?: string) => {
+        const isBlock = b1 !== undefined || b2 !== undefined;
+        const formatted = formatFn((b1 ?? b2 ?? i1 ?? i2 ?? '').trim(), isBlock);
+        results.push({ hit: PLAIN_TEXT_SOURCE, degraded: formatted.degraded });
+        return formatted.text;
     });
+    return { text: out, results };
 }
 
 // ─── Clipboard helpers ───────────────────────────────────────────────────────

@@ -58,9 +58,9 @@ describe('buildCopyReport — notes', () => {
         expect(report.notes).toEqual(['uses unsupported environment `pmatrix`']);
     });
 
-    it('passes the Typst passthrough note through verbatim', () => {
-        const report = buildCopyReport('math_paste_Typst', [{ hit: hit(), degraded: ['Typst output is LaTeX passthrough'] }]);
-        expect(report.notes).toEqual(['Typst output is LaTeX passthrough']);
+    it('passes a degradation that is already a sentence through verbatim', () => {
+        const report = buildCopyReport('math_paste_Typst', [{ hit: hit(), degraded: ['dropped a colour'] }]);
+        expect(report.notes).toEqual(['dropped a colour']);
         expect(report.approx).toBe(1);
     });
 

@@ -259,8 +259,7 @@ describe('copy pipeline with site macros', () => {
             expect(reports).toHaveLength(1);
             expect(reports[0]).toMatchObject({ total: 1, unconverted: 0 });
             expect(reports[0].notes.filter(n => /site-specific|macro/.test(n))).toEqual([]);
-            // Typst is approx only for its own converter's passthrough note.
-            if (format !== 'math_paste_Typst') expect(reports[0]).toMatchObject({ exact: 1, approx: 0, notes: [] });
+            expect(reports[0]).toMatchObject({ exact: 1, approx: 0, notes: [] });
         });
     }
 

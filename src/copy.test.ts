@@ -779,11 +779,20 @@ describe('copy report', () => {
         expect(plainAtDispatch).toBe('$y$');
     });
 
-    it('Typst copies are reported approx with the passthrough note', async () => {
-        await copy('math_paste_Typst', katexInline('x') + katexInline('y'));
+    it('Typst copies of exact KaTeX equations convert and are reported exact', async () => {
+        const out = await copy('math_paste_Typst', katexInline('\\frac{a}{b}') + katexInline('\\alpha'));
+        expect(out.plain).toBe('$frac(a, b)$$alpha$');
         expect(reports).toEqual([{
-            formatId: 'math_paste_Typst', total: 2, exact: 0, approx: 2, unconverted: 0,
-            notes: ['Typst output is LaTeX passthrough'],
+            formatId: 'math_paste_Typst', total: 2, exact: 2, approx: 0, unconverted: 0, notes: [],
+        }]);
+    });
+
+    it('Typst reports what its converter could not express', async () => {
+        const out = await copy('math_paste_Typst', katexInline('\\tag{1} x'));
+        expect(out.plain).toBe('$x$');
+        expect(reports).toEqual([{
+            formatId: 'math_paste_Typst', total: 1, exact: 0, approx: 1, unconverted: 0,
+            notes: ['uses unsupported `\\tag`'],
         }]);
     });
 
@@ -965,10 +974,8 @@ describe('copy report', () => {
         ]);
     });
 
-    it('plain-text Typst block counts its equation once despite the chained passes', async () => {
-        harness.resetMathpasteGlobals();
-        await harness.loadCopyAndWaitForListener('math_paste_Typst');
-        document.body.appendChild(document.createTextNode('$$x$$'));
+    function copyPlainText(text: string) {
+        document.body.appendChild(document.createTextNode(text));
         const range = document.createRange();
         range.selectNodeContents(document.body);
         window.getSelection()!.removeAllRanges();
@@ -977,14 +984,38 @@ describe('copy report', () => {
         const dt = new harness.FakeDataTransfer();
         document.dispatchEvent(harness.makeCopyEvent(dt));
         window.getSelection()!.removeAllRanges();
+        return dt.getData('text/plain');
+    }
 
-        // Output unchanged from v2.0 (the block re-matches as inline — a
-        // pre-existing quirk until the real Typst converter lands).
-        expect(dt.getData('text/plain')).toBe('$x$');
+    // Carried bug from Task 5: the inline pass used to re-match the block
+    // output (`$$x$$` → `$ x $` → `$x$`). All delimiters now convert in one pass.
+    it('plain-text Typst block stays a block and counts once', async () => {
+        harness.resetMathpasteGlobals();
+        await harness.loadCopyAndWaitForListener('math_paste_Typst');
+        expect(copyPlainText('$$x$$')).toBe('$ x $');
         expect(reports).toEqual([{
-            formatId: 'math_paste_Typst', total: 1, exact: 0, approx: 1, unconverted: 0,
-            notes: ['Typst output is LaTeX passthrough'],
+            formatId: 'math_paste_Typst', total: 1, exact: 1, approx: 0, unconverted: 0, notes: [],
         }]);
+    });
+
+    it('plain-text Typst: mixed block and inline delimiters convert in one pass', async () => {
+        harness.resetMathpasteGlobals();
+        await harness.loadCopyAndWaitForListener('math_paste_Typst');
+        const plain = copyPlainText('Let $a_1$ and $$\\frac{a}{b}$$ then \\(\\alpha\\) or \\[x^{ab}\\] and \\(\\foo\\).');
+        expect(plain).toBe('Let $a_1$ and $ frac(a, b) $ then $alpha$ or $ x^(a b) $ and $foo$.');
+        expect(reports).toEqual([{
+            formatId: 'math_paste_Typst', total: 5, exact: 4, approx: 1, unconverted: 0,
+            notes: ['uses unsupported `\\foo`'],
+        }]);
+    });
+
+    it('plain-text MathJax output is not re-scanned either', async () => {
+        harness.resetMathpasteGlobals();
+        await harness.loadCopyAndWaitForListener('math_paste_MathJax');
+        expect(copyPlainText('$$a$$ $b$ \\[c\\] \\(d\\)')).toBe('\\[a\\] \\(b\\) \\[c\\] \\(d\\)');
+        expect(reports).toEqual([
+            { formatId: 'math_paste_MathJax', total: 4, exact: 4, approx: 0, unconverted: 0, notes: [] },
+        ]);
     });
 });
 
