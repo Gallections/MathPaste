@@ -10,15 +10,17 @@ function rootOf(el: Element): Element | null {
 /**
  * Google AI Mode / Overviews: the equation root carries `data-xpm-math-type`,
  * and each chunk's source sits on a transparent overlay `<img data-xpm-latex>`.
- * Chunks concatenate in document order; empty/whitespace-only results → null.
+ * Prefers the root's own `data-xpm-latex`; else chunks concatenate in document order; empty/whitespace-only results → null.
  */
 function extract(el: Element): MathHit | null {
     const root = rootOf(el);
     if (!root) return null;
-    const latex = Array.from(root.querySelectorAll(CHUNK_IMG))
-        .map(img => img.getAttribute('data-xpm-latex') ?? '')
-        .join('')
-        .trim();
+    // The root's own attribute (inline roots) is the unsplit source; chunks carry line-wrap artifacts like `\hphantom{}`.
+    const latex = root.getAttribute('data-xpm-latex')?.trim()
+        || Array.from(root.querySelectorAll(CHUNK_IMG))
+            .map(img => img.getAttribute('data-xpm-latex') ?? '')
+            .join('')
+            .trim();
     if (!latex) return null;
     return {
         root,

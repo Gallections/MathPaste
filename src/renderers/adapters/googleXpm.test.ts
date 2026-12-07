@@ -7,7 +7,8 @@ import fixture from '../__fixtures__/google-xpm.html?raw';
 // Captured 2026-12-07 from https://www.google.com/search?q=derive+the+quadratic+formula&udm=50
 // (Google AI Mode). Fragment 1: a chunked inline root ("a " + "\hphantom{}\neq 0").
 // Fragment 2: a block root with a single chunk and a hidden spoken-text <math>.
-const INLINE = 'a \\hphantom{}\\neq 0';
+const INLINE = 'a \\neq 0'; // the root's own data-xpm-latex (R19); its chunks are "a " + "\\hphantom{}\\neq 0"
+const CHUNKED = 'a \\hphantom{}\\neq 0';
 const BLOCK = 'x^{2}+\\frac{b}{a}x=-\\frac{c}{a}';
 
 beforeEach(() => {
@@ -42,7 +43,7 @@ describe('Google AI fixture', () => {
         expect(document.querySelectorAll('[data-xpm-math-type]').length).toBeGreaterThan(2);
     });
 
-    it('chunked inline root concatenates chunks verbatim, keeping \hphantom{}', () => {
+    it('inline root prefers its own unsplit data-xpm-latex over the chunks', () => {
         const hit = extractHit(matches(fixture)[0])!;
         expect(hit).toMatchObject({ latex: INLINE, isBlock: false, fidelity: 'exact', adapter: 'google-xpm', notes: [] });
     });
@@ -51,6 +52,24 @@ describe('Google AI fixture', () => {
         const hit = extractHit(matches(fixture)[1])!;
         expect(hit).toMatchObject({ latex: BLOCK, isBlock: true, fidelity: 'exact', adapter: 'google-xpm' });
         expect(hit.mathml).toBeUndefined();
+    });
+
+    it('without a root attribute, chunks concatenate verbatim (keeping hphantom) and trim', () => {
+        const ms = matches(`<span data-xpm-copy-root data-xpm-math-type="inline">${chunk('a ')}<span data-xpm-last-chunk>${chunk('\\hphantom{}\\neq 0')}</span></span>`);
+        expect(extractHit(ms[0])).toMatchObject({ latex: CHUNKED, isBlock: false });
+    });
+
+    it('a blank root attribute falls back to the chunks', () => {
+        const ms = matches(`<span data-xpm-copy-root data-xpm-latex="  " data-xpm-math-type="inline">${chunk('y')}</span>`);
+        expect(extractHit(ms[0])!.latex).toBe('y');
+    });
+
+    it('several matching chunk divs inside one root still give exactly one root', () => {
+        const ms = matches(`<section><span data-xpm-copy-root data-xpm-math-type="inline">${chunk('a')}${chunk('b')}${chunk('c')}</span></section>`);
+        expect(document.querySelectorAll('[data-xpm-math-type]').length).toBe(4);
+        expect(findRoots(document.body)).toHaveLength(1);
+        expect(ms).toHaveLength(1);
+        expect(extractHit(ms[0])!.latex).toBe('abc');
     });
 
     it('isBlock comes from the root even when its chunks say inline', () => {

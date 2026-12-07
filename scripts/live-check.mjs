@@ -68,14 +68,19 @@ try {
   for (const c of cases) {
     let ok = false;
     let detail = '';
+    let skippable = false; // page blocked or selector absent: nothing to judge
     try {
       await sw.evaluate((f) => chrome.storage.local.set({ mathpaste_format: f }), c.format);
       const page = await context.newPage();
       await page.goto(c.url, { waitUntil: 'domcontentloaded', timeout: 45000 });
       await page.waitForTimeout(6000);
+      const blocked = page.url().includes('/sorry/');
       const r = await page.evaluate(copyInPage, c.select);
       await page.close();
-      if (r.error) detail = r.error;
+      if (r.error) {
+        detail = blocked ? `blocked by captcha; ${r.error}` : r.error;
+        skippable = true;
+      }
       else {
         ok = r.text.includes(c.expectText);
         detail = ok ? '' : `got: ${JSON.stringify(r.text.slice(0, 120))}`;
@@ -83,11 +88,11 @@ try {
     } catch (e) {
       detail = e.message.split('\n')[0];
     }
-    results.push({ name: c.name, ok, detail, optional: c.optional === true });
+    results.push({ name: c.name, ok, detail, skip: !ok && skippable && c.optional === true });
   }
-  for (const r of results) console.log(`${r.name.padEnd(30)} ${r.ok ? 'PASS' : r.optional ? 'SKIP (optional)' : 'FAIL'} ${r.detail}`);
+  for (const r of results) console.log(`${r.name.padEnd(30)} ${r.ok ? 'PASS' : r.skip ? 'SKIP (optional)' : 'FAIL'} ${r.detail}`);
   await context.close();
-  process.exitCode = results.every((r) => r.ok || r.optional) ? 0 : 1;
+  process.exitCode = results.every((r) => r.ok || r.skip) ? 0 : 1;
 } catch (e) {
   console.error(`live-check could not run: ${e.message}`);
   process.exitCode = 1;
