@@ -34,5 +34,12 @@
     "format": "math_paste_LaTex",
     "expectText": "\\frac",
     "optional": true
+  },
+  {
+    "name": "proofwiki-mathjax4",
+    "url": "https://proofwiki.org/wiki/Quadratic_Formula",
+    "select": "dd > mjx-container",
+    "format": "math_paste_LaTex",
+    "expectText": "\\dfrac"
   }
 ]

@@ -4,9 +4,10 @@ import { mathmlAdapter } from './adapters/mathml';
 import { mathjax2Adapter } from './adapters/mathjax2';
 import { wikipediaAdapter } from './adapters/wikipedia';
 import { googleXpmAdapter } from './adapters/googleXpm';
+import { mathjaxAdapter } from './adapters/mathjax';
 
 /** Every renderer adapter, highest priority first. */
-export const ADAPTERS: RendererAdapter[] = [wikipediaAdapter, googleXpmAdapter, katexAdapter, mathmlAdapter, mathjax2Adapter].sort((a, b) => b.priority - a.priority);
+export const ADAPTERS: RendererAdapter[] = [wikipediaAdapter, googleXpmAdapter, katexAdapter, mathmlAdapter, mathjax2Adapter, mathjaxAdapter].sort((a, b) => b.priority - a.priority);
 
 /** One selector matching anything any adapter can discover. */
 export function combinedSelector(adapters: readonly RendererAdapter[] = ADAPTERS): string {

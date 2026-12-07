@@ -46,7 +46,7 @@ describe('registry', () => {
 
     it('combinedSelector joins every adapter selector', () => {
         expect(combinedSelector()).toBe(`${wikipediaAdapter.selector}, ${googleXpmAdapter.selector}, ${mathjax2Adapter.selector}, .katex-display, .katex, mjx-container, math`);
-        expect(combinedSelector([katexAdapter, fakeAdapter({})])).toBe('.katex-display, .katex, mjx-container, .fake');
+        expect(combinedSelector([katexAdapter, fakeAdapter({})])).toBe('.katex-display, .katex, .fake');
         expect(combinedSelector([])).toBe('');
     });
 });

@@ -1,9 +1,8 @@
 import type { MathHit, RendererAdapter } from '../types';
 import { katexHtmlToLatex } from '../../katexHtmlToLatex';
 
-// Deliberately still includes `mjx-container` (MathJax 3 with assistive
-// MathML) until the dedicated MathJax adapter takes it over.
-const SELECTOR = '.katex-display, .katex, mjx-container';
+// MathJax 3/4 output (`mjx-container`) belongs to the mathjax adapter.
+const SELECTOR = '.katex-display, .katex';
 const TEX_ANNOTATION = 'annotation[encoding="application/x-tex"]';
 const RECONSTRUCTED_NOTE = 'reconstructed from rendered layout';
 
@@ -18,15 +17,12 @@ function rootOf(el: Element): Element | null {
 }
 
 /**
- * Whether a container renders as block/display math. `.katex-display` and a
- * `display`-attributed `mjx-container` are the standard signals; some
- * renderers (e.g. ChatGPT) skip the `.katex-display` wrapper and put
- * `<math display="block">` directly inside `.katex` instead.
+ * Whether a container renders as block/display math. `.katex-display` is the
+ * standard signal; some renderers (e.g. ChatGPT) skip the `.katex-display`
+ * wrapper and put `<math display="block">` directly inside `.katex` instead.
  */
 function computeIsBlock(container: Element): boolean {
-    const tag = container.tagName.toLowerCase();
     return container.classList.contains('katex-display')
-        || (tag === 'mjx-container' && container.hasAttribute('display'))
         || container.querySelector('math[display="block"]') !== null;
 }
 

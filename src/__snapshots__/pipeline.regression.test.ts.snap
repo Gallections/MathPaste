@@ -362,41 +362,41 @@ exports[`copy pipeline regression snapshots > mathjaxDisplayTex > math_paste_Wor
 
 exports[`copy pipeline regression snapshots > mathjaxNoAnnotation > math_paste_AsciiMath 1`] = `
 {
-  "html": "<html><body>z</body></html>",
-  "plain": "z",
-  "prevented": true,
+  "html": "",
+  "plain": "",
+  "prevented": false,
 }
 `;
 
 exports[`copy pipeline regression snapshots > mathjaxNoAnnotation > math_paste_LaTex 1`] = `
 {
-  "html": "<html><body>z</body></html>",
-  "plain": "z",
-  "prevented": true,
+  "html": "",
+  "plain": "",
+  "prevented": false,
 }
 `;
 
 exports[`copy pipeline regression snapshots > mathjaxNoAnnotation > math_paste_Markdown 1`] = `
 {
   "html": "",
-  "plain": "$$z$$",
+  "plain": "z",
   "prevented": true,
 }
 `;
 
 exports[`copy pipeline regression snapshots > mathjaxNoAnnotation > math_paste_MathJax 1`] = `
 {
-  "html": "<html><body>\\[z\\]</body></html>",
-  "plain": "\\[z\\]",
-  "prevented": true,
+  "html": "",
+  "plain": "",
+  "prevented": false,
 }
 `;
 
 exports[`copy pipeline regression snapshots > mathjaxNoAnnotation > math_paste_MediaWiki 1`] = `
 {
-  "html": "<html><body>&lt;math display="block"&gt;z&lt;/math&gt;</body></html>",
-  "plain": "<math display="block">z</math>",
-  "prevented": true,
+  "html": "",
+  "plain": "",
+  "prevented": false,
 }
 `;
 
@@ -410,25 +410,25 @@ exports[`copy pipeline regression snapshots > mathjaxNoAnnotation > math_paste_N
 
 exports[`copy pipeline regression snapshots > mathjaxNoAnnotation > math_paste_Obsidian 1`] = `
 {
-  "html": "<html><body>$$z$$</body></html>",
-  "plain": "$$z$$",
-  "prevented": true,
+  "html": "",
+  "plain": "",
+  "prevented": false,
 }
 `;
 
 exports[`copy pipeline regression snapshots > mathjaxNoAnnotation > math_paste_Typst 1`] = `
 {
-  "html": "<html><body>$ z $</body></html>",
-  "plain": "$ z $",
-  "prevented": true,
+  "html": "",
+  "plain": "",
+  "prevented": false,
 }
 `;
 
 exports[`copy pipeline regression snapshots > mathjaxNoAnnotation > math_paste_Word 1`] = `
 {
-  "html": "<html><body><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>z</mi></mrow></math></body></html>",
-  "plain": "z",
-  "prevented": true,
+  "html": "",
+  "plain": "",
+  "prevented": false,
 }
 `;
 

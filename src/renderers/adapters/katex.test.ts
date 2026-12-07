@@ -15,7 +15,7 @@ describe('katexAdapter metadata', () => {
     it('has the agreed id, priority and selector', () => {
         expect(katexAdapter.id).toBe('katex');
         expect(katexAdapter.priority).toBe(70);
-        expect(katexAdapter.selector).toBe('.katex-display, .katex, mjx-container');
+        expect(katexAdapter.selector).toBe('.katex-display, .katex');
     });
 });
 
@@ -28,11 +28,15 @@ describe('katexAdapter.rootOf', () => {
         expect(katexAdapter.rootOf(el.querySelector('annotation')!)).toBe(el);
     });
 
-    it('returns the element itself for a bare .katex / mjx-container', () => {
+    it('returns the element itself for a bare .katex', () => {
         const k = makeKatexInline('x');
-        const m = makeMjxDisplay('x');
         expect(katexAdapter.rootOf(k)).toBe(k);
-        expect(katexAdapter.rootOf(m)).toBe(m);
+    });
+
+    it('does not claim MathJax output (mjx-container belongs to the mathjax adapter)', () => {
+        const m = makeMjxDisplay('x');
+        expect(katexAdapter.rootOf(m)).toBeNull();
+        expect(katexAdapter.rootOf(m.querySelector('annotation')!)).toBeNull();
     });
 
     it('returns null for an element outside any KaTeX container', () => {
@@ -114,13 +118,8 @@ describe('katexAdapter.extract', () => {
     describe('isBlock for every block signal', () => {
         const cases: [string, () => HTMLElement, boolean][] = [
             ['.katex-display', () => makeKatexDisplay('x'), true],
-            ['mjx-container[display]', () => makeMjxDisplay('x'), true],
             ['.katex > math[display="block"]', () => makeChatGptStyleBlock('x'), true],
             ['inline .katex', () => makeKatexInline('x'), false],
-            ['mjx-container without display', () => htmlToElement(
-                '<mjx-container><math><annotation encoding="application/x-tex">x</annotation></math></mjx-container>'), false],
-            ['mjx-container without display but math[display="block"]', () => htmlToElement(
-                '<mjx-container><math display="block"><annotation encoding="application/x-tex">x</annotation></math></mjx-container>'), true],
         ];
         for (const [name, make, expected] of cases) {
             it(name, () => {
@@ -140,7 +139,7 @@ const mathml = (tex: string, shown: string, display?: string) =>
     `<span class="katex-mathml"><math${display ? ` display="${display}"` : ''}><semantics><mrow><mi>${shown}</mi></mrow>` +
     `<annotation encoding="application/x-tex">${tex}</annotation></semantics></math></span>`;
 
-type Expected = { latex: string; isBlock: boolean; fidelity: 'exact' | 'approx'; mathml: boolean };
+type Expected = { latex: string; isBlock: boolean; fidelity: 'exact' | 'approx'; mathml: boolean } | null;
 
 const FIXTURES: Record<string, { html: string; hits: Expected[] }> = {
     katexDisplay: {
@@ -165,7 +164,9 @@ const FIXTURES: Record<string, { html: string; hits: Expected[] }> = {
     },
     mathjaxNoAnnotation: {
         html: '<mjx-container class="MathJax" display="true"><mjx-math>z</mjx-math></mjx-container>',
-        hits: [{ latex: 'z', isBlock: true, fidelity: 'approx', mathml: false }],
+        // Intentional (Task 11): MathJax output is no longer rebuilt from its
+        // layout; with no TeX source the mathjax adapter yields nothing.
+        hits: [null],
     },
     proseMixed: {
         html: `<p>Given <span class="katex">${mathml('a^2', 'a')}<span class="katex-html" aria-hidden="true"><span class="base"><span class="mord mathnormal">a</span></span></span></span> we get:</p>` +
