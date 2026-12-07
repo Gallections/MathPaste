@@ -1,4 +1,24 @@
 import type { FormatOutput } from './renderers/types';
+import { PRESENTATIONAL_NOOPS } from './presentationalCommands';
+
+/** Whole-name LaTeX command → AsciiMath, applied in a single boundary-anchored pass. */
+const SYMBOLS: Record<string, string> = {
+    infty: 'oo', partial: 'del', nabla: 'grad', pm: '+-', mp: '-+', times: 'xx', div: '-:',
+    cdot: '*', cdots: 'cdots', ldots: '...',
+    leq: '<=', le: '<=', geq: '>=', ge: '>=', neq: '!=', ne: '!=',
+    approx: '~~', sim: '~', equiv: '-=', propto: 'prop',
+    in: 'in', notin: '!in', subset: 'sub', supset: 'sup', subseteq: 'sube', supseteq: 'supe',
+    cup: 'uu', cap: 'nn', setminus: '\\', emptyset: 'O/',
+    wedge: '^^', land: '^^', vee: 'vv', lor: 'vv', neg: 'not ', lnot: 'not ',
+    forall: 'AA', exists: 'EE', top: 'TT',
+    to: '->', rightarrow: '->', leftarrow: '<-', Rightarrow: '=>', implies: '=>',
+    Leftarrow: '<=', Leftrightarrow: '<=>', iff: '<=>',
+    sum: 'sum', prod: 'prod', int: 'int', oint: 'oint',
+    lim: 'lim', liminf: 'liminf', limsup: 'limsup', max: 'max', min: 'min', sup: 'sup', inf: 'inf',
+    det: 'det', log: 'log', ln: 'ln',
+    sin: 'sin', cos: 'cos', tan: 'tan', cot: 'cot', sec: 'sec', csc: 'csc',
+    sinh: 'sinh', cosh: 'cosh', tanh: 'tanh', coth: 'coth', sech: 'sech', csch: 'csch',
+};
 
 /**
  * Best-effort LaTeX → AsciiMath converter.
@@ -57,62 +77,13 @@ export function latexToAsciiMath(latex: string): FormatOutput {
         s = s.replace(new RegExp(`\\\\${cmd}(?![a-zA-Z])`, 'g'), ascii);
     }
 
-    // 4. Operators and symbols
-    s = s.replace(/\\infty/g, 'oo');
-    s = s.replace(/\\partial/g, 'del');
-    s = s.replace(/\\nabla/g, 'grad');
-    s = s.replace(/\\pm/g, '+-');
-    s = s.replace(/\\mp/g, '-+');
-    s = s.replace(/\\times/g, 'xx');
-    s = s.replace(/\\div/g, '-:');
-    s = s.replace(/\\cdot/g, '*');
-    s = s.replace(/\\cdots/g, '...');
-    s = s.replace(/\\ldots/g, '...');
-    s = s.replace(/\\leq|\\le(?![a-z])/g, '<=');
-    s = s.replace(/\\geq|\\ge(?![a-z])/g, '>=');
-    s = s.replace(/\\neq|\\ne(?![a-z])/g, '!=');
-    s = s.replace(/\\approx/g, '~~');
-    s = s.replace(/\\sim(?![a-z])/g, '~');
-    s = s.replace(/\\equiv/g, '-=');
-    s = s.replace(/\\propto/g, 'prop');
-    s = s.replace(/\\in(?![a-z])/g, 'in');
-    s = s.replace(/\\notin/g, '!in');
-    s = s.replace(/\\subset/g, 'sub');
-    s = s.replace(/\\supset/g, 'sup');
-    s = s.replace(/\\subseteq/g, 'sube');
-    s = s.replace(/\\supseteq/g, 'supe');
-    s = s.replace(/\\cup/g, 'uu');
-    s = s.replace(/\\cap/g, 'nn');
-    s = s.replace(/\\setminus/g, '\\');
-    s = s.replace(/\\emptyset/g, 'O/');
-    s = s.replace(/\\wedge|\\land/g, '^^');
-    s = s.replace(/\\vee|\\lor/g, 'vv');
-    s = s.replace(/\\neg|\\lnot/g, 'not ');
-    s = s.replace(/\\forall/g, 'AA');
-    s = s.replace(/\\exists/g, 'EE');
-    s = s.replace(/\\to|\\rightarrow/g, '->');
-    s = s.replace(/\\leftarrow/g, '<-');
-    s = s.replace(/\\Rightarrow|\\implies/g, '=>');
-    s = s.replace(/\\Leftarrow/g, '<=');
-    s = s.replace(/\\Leftrightarrow|\\iff/g, '<=>');
-    s = s.replace(/\\sum/g, 'sum');
-    s = s.replace(/\\prod/g, 'prod');
-    s = s.replace(/\\int/g, 'int');
-    s = s.replace(/\\oint/g, 'oint');
-    s = s.replace(/\\lim/g, 'lim');
-    s = s.replace(/\\max/g, 'max');
-    s = s.replace(/\\min/g, 'min');
-    s = s.replace(/\\sup/g, 'sup');
-    s = s.replace(/\\inf/g, 'inf');
-    s = s.replace(/\\det/g, 'det');
-    s = s.replace(/\\log/g, 'log');
-    s = s.replace(/\\ln/g, 'ln');
-    s = s.replace(/\\sin/g, 'sin');
-    s = s.replace(/\\cos/g, 'cos');
-    s = s.replace(/\\tan/g, 'tan');
-    s = s.replace(/\\cot/g, 'cot');
-    s = s.replace(/\\sec/g, 'sec');
-    s = s.replace(/\\csc/g, 'csc');
+    // 4. Operators, symbols and presentational no-ops — one pass over whole
+    // command names, so a short name never eats the prefix of a longer one
+    // (`\cdot` vs `\cdots`, `\subset` vs `\subseteq`, `\to` vs `\top`, …).
+    s = s.replace(/\\([a-zA-Z]+)(?![a-zA-Z])/g, (cmd, name: string) => {
+        if (PRESENTATIONAL_NOOPS.has(name)) return '';
+        return Object.prototype.hasOwnProperty.call(SYMBOLS, name) ? SYMBOLS[name] : cmd;
+    });
 
     // 5. Braced super/subscripts: x^{abc} → x^(abc)
     s = s.replace(/\^\{([^{}]*)\}/g, '^($1)');
@@ -131,6 +102,9 @@ export function latexToAsciiMath(latex: string): FormatOutput {
     s = s.replace(/\\right\\}/g, '}');
     s = s.replace(/\\left\./g, '');
     s = s.replace(/\\right\./g, '');
+    // Any other \left / \right just sizes the delimiter that follows; the
+    // delimiter itself is converted (or reported) on its own.
+    s = s.replace(/\\(?:left|right)(?![a-zA-Z])/g, '');
     s = s.replace(/\\langle/g, '<<');
     s = s.replace(/\\rangle/g, '>>');
     s = s.replace(/\\lfloor/g, 'lfloor');

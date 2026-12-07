@@ -211,4 +211,51 @@ describe('latexToMathMLReport — degradation reporting', () => {
             expect(latexToMathMLReport(tex, block).xml).toBe(latexToMathML(tex, block));
         }
     });
+
+    it('does not report presentational no-ops', () => {
+        expect(degraded('\\displaystyle \\sum\\limits_{i=1}^n x_i')).toEqual([]);
+        expect(degraded('\\textstyle a \\scriptstyle b \\scriptscriptstyle c \\sum\\nolimits_i')).toEqual([]);
+        expect(degraded('\\bigl( x \\bigr) \\Big[ y \\Bigm| z \\Bigg]')).toEqual([]);
+        expect(degraded('\\left\\langle a \\right\\rangle')).toEqual([]);
+    });
+
+    it('reports only the environment, not the row breaks inside it', () => {
+        expect(degraded('\\begin{pmatrix}a & b \\\\ c & d\\end{pmatrix}')).toEqual(['\\begin{pmatrix}']);
+    });
+
+    it('still reports a row break outside any environment', () => {
+        expect(degraded('a \\\\ b')).toEqual(['\\\\']);
+    });
+});
+
+describe('latexToMathML — presentational no-ops keep the output correct', () => {
+    it('\\limits leaves the scripts on the big operator', () => {
+        expect(inner('\\displaystyle \\sum\\limits_{i=1}^n x_i')).toBe(inner('\\sum_{i=1}^n x_i'));
+        expect(inner('\\int\\nolimits_0^1')).toBe(inner('\\int_0^1'));
+    });
+
+    it('delimiter sizing commands drop out', () => {
+        expect(inner('\\bigl( x \\bigr)')).toBe(inner('( x )'));
+    });
+});
+
+// R15 accuracy: bare square brackets used to be dropped as unknown commands,
+// and a top-level `]` ended parsing — everything after it was silently lost.
+describe('latexToMathML — square brackets', () => {
+    it('keeps brackets and the content after them', () => {
+        expect(inner('[a,b] + c')).toBe('<mo>[</mo><mi>a</mi><mo>,</mo><mi>b</mi><mo>]</mo><mo>+</mo><mi>c</mi>');
+        expect(degraded('[a,b] + c')).toEqual([]);
+    });
+
+    it('keeps brackets inside a group', () => {
+        expect(inner('x_{[1]}')).toBe('<msub><mrow><mi>x</mi></mrow><mrow><mo>[</mo><mn>1</mn><mo>]</mo></mrow></msub>');
+    });
+
+    it('still reads \\sqrt[n] as the root degree', () => {
+        expect(inner('\\sqrt[3]{x} + [y]')).toBe('<mroot><mi>x</mi><mrow><mn>3</mn></mrow></mroot><mo>+</mo><mo>[</mo><mi>y</mi><mo>]</mo>');
+    });
+
+    function degraded(latex: string) {
+        return latexToMathMLReport(latex, false).degraded;
+    }
 });

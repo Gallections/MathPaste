@@ -14,6 +14,8 @@
 // LaTeX → AsciiMath converter (latexToAsciiMath.ts). What was degraded is
 // reported via latexToMathMLReport.
 
+import { PRESENTATIONAL_NOOPS } from './presentationalCommands';
+
 type TokenType = "cmd" | "lbrace" | "rbrace" | "lbracket" | "rbracket" | "sup" | "sub" | "char";
 interface Token { type: TokenType; value: string; }
 
@@ -91,6 +93,18 @@ class Parser {
     private pos = 0;
     /** Constructs dropped or degraded, de-duplicated in first-seen order. */
     readonly degraded = new Set<string>();
+    /** Open `\begin…\end` nesting; row breaks inside are covered by the environment's own note. */
+    private envDepth = 0;
+
+    /**
+     * Whether dropping unrecognised command `name` loses meaning worth
+     * reporting: not presentational no-ops, not `\ ` spacing, and not `\\`
+     * inside an environment (already reported as `\begin{…}`).
+     */
+    private isReportable(name: string): boolean {
+        if (PRESENTATIONAL_NOOPS.has(name) || /^\s$/.test(name)) return false;
+        return !(name === "\\" && this.envDepth > 0);
+    }
 
     constructor(tokens: Token[]) {
         this.tokens = tokens;
@@ -99,12 +113,17 @@ class Parser {
     private peek(): Token | undefined { return this.tokens[this.pos]; }
     private next(): Token | undefined { return this.tokens[this.pos++]; }
 
-    /** A full sequence of atoms (with their scripts applied), until a closing brace/bracket or end of input. */
+    /**
+     * A full sequence of atoms (with their scripts applied), until a closing
+     * brace or end of input. Square brackets are ordinary delimiters here —
+     * only `\sqrt[…]` reads them as an optional argument (it scans to the `]`
+     * itself) — so a `]` must not end the sequence.
+     */
     parseSequence(): string {
         const parts: string[] = [];
         while (this.pos < this.tokens.length) {
             const tok = this.peek()!;
-            if (tok.type === "rbrace" || tok.type === "rbracket") break;
+            if (tok.type === "rbrace") break;
 
             if (tok.type === "char" && /[0-9]/.test(tok.value)) {
                 let digits = "";
@@ -157,6 +176,11 @@ class Parser {
     private applyScripts(atom: Atom): string {
         let sup: string | null = null;
         let sub: string | null = null;
+        // `\limits` / `\nolimits` only choose where the scripts go; skip them
+        // so the scripts still attach to the operator before them.
+        while (this.peek()?.type === "cmd" && (this.peek()!.value === "limits" || this.peek()!.value === "nolimits")) {
+            this.next();
+        }
         while (this.peek()?.type === "sup" || this.peek()?.type === "sub") {
             const t = this.next()!;
             if (t.type === "sup") sup = this.parseArg();
@@ -196,6 +220,11 @@ class Parser {
             if (/[a-zA-Z]/.test(v)) return { xml: `<mi>${escapeXml(v)}</mi>` };
             if (/[0-9]/.test(v)) return { xml: `<mn>${v}</mn>` };
             return { xml: `<mo>${escapeXml(v)}</mo>` };
+        }
+
+        if (tok.type === "lbracket" || tok.type === "rbracket") {
+            this.next();
+            return { xml: `<mo>${tok.value}</mo>` };
         }
 
         // tok.type === "cmd"
@@ -262,13 +291,14 @@ class Parser {
                 if (name === "begin") this.degraded.add(`\\begin{${env}}`);
                 if (this.peek()?.type === "rbrace") this.next();
             }
+            this.envDepth = Math.max(0, this.envDepth + (name === "begin" ? 1 : -1));
             return { xml: "" };
         }
         if (SPACING_COMMANDS.has(name)) return { xml: "" };
         if (name === "{" || name === "}") return { xml: `<mo>${name}</mo>` };
 
         // Unrecognized command: inline its argument if it has one, else drop it.
-        if (!/^\s$/.test(name)) this.degraded.add(`\\${name}`);
+        if (this.isReportable(name)) this.degraded.add(`\\${name}`);
         if (this.peek()?.type === "lbrace") return { xml: this.parseArg() };
         return { xml: "" };
     }
