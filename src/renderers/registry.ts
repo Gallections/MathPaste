@@ -1,8 +1,9 @@
 import type { RendererAdapter } from './types';
 import { katexAdapter } from './adapters/katex';
+import { mathmlAdapter } from './adapters/mathml';
 
 /** Every renderer adapter, highest priority first. */
-export const ADAPTERS: RendererAdapter[] = [katexAdapter].sort((a, b) => b.priority - a.priority);
+export const ADAPTERS: RendererAdapter[] = [katexAdapter, mathmlAdapter].sort((a, b) => b.priority - a.priority);
 
 /** One selector matching anything any adapter can discover. */
 export function combinedSelector(adapters: readonly RendererAdapter[] = ADAPTERS): string {
