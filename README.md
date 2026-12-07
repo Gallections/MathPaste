@@ -1,15 +1,15 @@
-# Math Paste (2.0.0)
+# Math Paste (2.1.0)
 
 [![Available on the Chrome Web Store](https://img.shields.io/badge/Chrome%20Web%20Store-Install%20Math%20Paste-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/math-paste/klkkpojhdgbmkelmimcceifbpknnimoi)
 
 Copy math equations from AI conversations and paste them perfectly formatted into Obsidian, LaTeX, Word, and more!
 
-Math Paste intercepts copy events on AI chatbot pages (ChatGPT, Claude, Copilot, etc.) and automatically converts KaTeX-rendered math equations into the format your notebook app expects — no manual reformatting needed.
+Math Paste intercepts copy events on AI chatbots and math-heavy websites (ChatGPT, Claude, Wikipedia, arXiv, Stack Exchange, and many more) and recovers the exact LaTeX behind the rendered equations, converting it into the format your notebook app expects — no manual reformatting needed.
 
 **How it works:**
-1. Open any supported AI chatbot in Chrome
+1. Open any supported chatbot or math website in Chrome
 2. Hover over the floating pill to pick your target format
-3. Copy math from the chatbot as usual
+3. Copy math from the page as usual
 4. Paste — it's already formatted correctly
 
 Lightweight, zero external dependencies, and fully isolated so it never interferes with the page.
@@ -36,12 +36,14 @@ Video Demo: [🎥 Watch on YouTube](https://www.youtube.com/watch?v=m4J2uIUJ6IE)
   - [Chrome Extension](#chrome-extension)
   - [Install from Source](#install-from-source)
 - [Usage](#usage)
+- [Supported Sites](#supported-sites)
+- [Accuracy & warnings](#accuracy--warnings)
 - [Supported Formats](#supported-formats)
 - [Development](#development)
 - [Tech Stack](#tech-stack)
 
 ## Getting Started
-Math Paste v2.0.0 is available on the Chrome Web Store, or you can install it manually from source.
+Math Paste v2.1.0 is available on the Chrome Web Store, or you can install it manually from source.
 
 ### Chrome Extension
 **[Install Math Paste from the Chrome Web Store](https://chromewebstore.google.com/detail/math-paste/klkkpojhdgbmkelmimcceifbpknnimoi)** — one click, and it updates automatically.
@@ -73,11 +75,11 @@ npm run build
 ## Usage
 
 ### User Guide
-1. Open ChatGPT, Claude, Copilot, or another supported AI chatbot in Chrome.
+1. Open ChatGPT, Claude, Wikipedia, arXiv, or another supported site in Chrome.
 2. The Math Paste floating pill appears automatically near the top-right corner. Drag it anywhere on the page if it's in the way.
 3. Hover over the pill to open the format selector panel.
 4. Select your target format (Obsidian, LaTeX, Word, etc.). Your choice is remembered across tabs and sessions.
-5. Copy rendered math from the chatbot — Math Paste intercepts the copy and reformats it automatically. Partial selections that cut through an equation are reconstructed so the math still comes through intact.
+5. Copy rendered math from the page — Math Paste intercepts the copy and reformats it automatically. Partial selections that cut through an equation are reconstructed so the math still comes through intact.
 6. Paste into your notebook app. The math will be formatted correctly.
 7. Press **`Alt+Shift+M`** to turn math conversion on/off.
 
@@ -96,6 +98,38 @@ Math Paste auto-injects when you switch to a new tab — no refresh needed.
 - If the pill is gone, check that **Floating pill** is enabled in the popup's Settings (the pill's ✕ only hides it on the current page).
 - If copies come through unconverted, make sure **Math Paste** is enabled in Settings — `Alt+Shift+M` may have turned it off.
 
+## Supported Sites
+
+Math Paste recognises the renderer behind the equations, so it works on any site using one of these families, not just the examples listed.
+
+**Exact LaTeX recovery**
+
+| Family | Examples |
+|---|---|
+| KaTeX chatbots | ChatGPT, Claude, Gemini, Perplexity |
+| KaTeX documents | arXiv HTML, nLab, GitHub, SciPy docs |
+| Stack Exchange network | Math SE, MathOverflow, Physics SE, and more |
+| Wikipedia | Wikipedia and other MediaWiki math |
+| Google AI Mode | Google search AI answers |
+| MathJax 4 | ProofWiki, LibreTexts, Paul's Online Notes, Overleaf docs |
+| MathJax 3 | Jupyter Book, many blogs (read through a small in-page helper) |
+| Image math | WordPress.com, CodeCogs, QuickLaTeX images |
+
+Site-specific macros (for example ProofWiki's `\R`) are expanded to standard LaTeX; any that can't be resolved are flagged.
+
+**Approximate conversion:** MathML-only pages (OpenStax, Khan Academy) and KaTeX output that carries no LaTeX source are converted from the rendered structure. Common math comes through well, but it is not guaranteed to match the author's original LaTeX.
+
+**Not supported:** canvas or MathQuill editors (Desmos, Symbolab), Wolfram MathWorld (equations are images, not LaTeX), and equations inside cross-origin iframes. DeepSeek, Grok, and Notion are untested.
+
+## Accuracy & warnings
+
+When a copy is not an exact recovery, Math Paste tells you:
+
+- **"N of M equations approximated"** — some equations were rebuilt from rendered structure rather than read from their LaTeX source.
+- **"N equations not converted — copied as shown"** — those equations were left as the page displays them.
+
+The warning appears on the floating pill, or as a brief toast if the pill is hidden. Fully exact copies show nothing.
+
 ## Supported Formats
 
 | Format | Syntax | Target app |
@@ -103,12 +137,14 @@ Math Paste auto-injects when you switch to a new tab — no refresh needed.
 | **Obsidian** | `$…$` / `$$…$$` | Obsidian |
 | **LaTeX** | raw LaTeX | LaTeX editors |
 | **MathJax** | `\(…\)` / `\[…\]` | Web / MathJax |
-| **Typst** | `$ … $` | Typst |
+| **Typst** | `$ … $` | Typst (0.14 or newer) |
 | **MediaWiki** | `<math>…</math>` | Wikipedia / MediaWiki |
 | **AsciiMath** | ASCII notation | AsciiMath renderers |
 | **Markdown** | `$…$` + `**bold**` etc. | Any Markdown editor |
 | **Word** | MathML (native equation) | Microsoft Word |
 | **None** | — | Passthrough (no conversion) |
+
+Typst output is a real LaTeX-to-Typst conversion. Some symbol names (`chevron.l`/`chevron.r`, `plus.o`, `planck`) require Typst 0.14 or newer. Word output uses the page's own MathML when it has one.
 
 ## Development
 
@@ -116,6 +152,7 @@ Math Paste auto-injects when you switch to a new tab — no refresh needed.
 npm run dev       # rebuild dist/ on save
 npm test          # run the Vitest suite
 npm run lint      # ESLint
+npm run live-check  # build, then test real sites in Chromium (first run: npx playwright install chromium)
 npm run package   # build and zip for the Chrome Web Store
 ```
 
