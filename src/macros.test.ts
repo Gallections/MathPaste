@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-    expandMacros, fromMathJaxConfig, isDefinitionOnly, parseDefinitions, unknownCommands, type MacroTable,
+    expandMacros, fromMathJaxConfig, isDefinitionOnly, parseDefinitions, portableMacros, unknownCommands, type MacroTable,
 } from './macros';
 
 const R: MacroTable = { R: { body: '\\mathbb{R}', nargs: 0 } };
@@ -98,6 +98,48 @@ describe('expandMacros', () => {
         expect(expandMacros('\\b\\R', { b: { body: '\\mathbb', nargs: 0 }, R: { body: 'R', nargs: 0 } }).latex)
             .toBe('\\mathbb R');
         expect(expandMacros('\\\\\\R', { R: { body: 'R', nargs: 0 } }).latex).toBe('\\\\R');
+    });
+
+    describe('a macro token filling an argument slot is braced (TeX takes the token as the whole argument)', () => {
+        const N: MacroTable = { N: { body: '\\mathbb N', nargs: 0 } };
+        const Rb: MacroTable = { R: { body: '\\mathbb{R}', nargs: 0 } };
+        const Rs: MacroTable = { R: { body: '\\mathbb R', nargs: 0 } };
+        it.each([
+            ['\\frac\\N\\N', N, '\\frac{\\mathbb N}{\\mathbb N}'],
+            ['\\sqrt\\N', N, '\\sqrt{\\mathbb N}'],
+            ['\\sqrt[3]\\N', N, '\\sqrt[3]{\\mathbb N}'],
+            ['x_\\N', N, 'x_{\\mathbb N}'],
+            ['\\R^\\R', Rs, '\\mathbb R^{\\mathbb R}'],
+            ['x^\\R', Rb, 'x^{\\mathbb{R}}'],
+            ['x^ \\R', Rb, 'x^ {\\mathbb{R}}'],
+            ['\\frac{a}\\R', Rb, '\\frac{a}{\\mathbb{R}}'],
+            ['\\frac\\R{b}', Rb, '\\frac{\\mathbb{R}}{b}'],
+            ['\\mathbf\\N', N, '\\mathbf{\\mathbb N}'],
+            ['\\operatorname*\\N', N, '\\operatorname*{\\mathbb N}'],
+        ])('%s', (src, defs, expected) => {
+            expect(expandMacros(src, defs).latex).toBe(expected);
+        });
+
+        it('not braced outside argument slots', () => {
+            expect(expandMacros('\\R^n + \\R \\times \\R', Rs).latex).toBe('\\mathbb R^n + \\mathbb R \\times \\mathbb R');
+            expect(expandMacros('\\frac{a}{b}\\R', Rs).latex).toBe('\\frac{a}{b}\\mathbb R');
+            expect(expandMacros('\\frac{\\R}{2}', Rs).latex).toBe('\\frac{\\mathbb R}{2}');
+            expect(expandMacros('x^{2}\\R', Rs).latex).toBe('x^{2}\\mathbb R');
+            const bb = { bb: { body: '\\mathbb', nargs: 0 } };
+            expect(expandMacros('\\bb R', bb).latex).toBe('\\mathbb R');
+            const lp = { lp: { body: '\\left(', nargs: 0 }, rp: { body: '\\right)', nargs: 0 } };
+            expect(expandMacros('\\lp x \\rp', lp).latex).toBe('\\left( x \\right)');
+        });
+
+        it('single-token expansions are not braced', () => {
+            expect(expandMacros('x^\\e', { e: { body: '\\varepsilon', nargs: 0 } }).latex).toBe('x^\\varepsilon');
+            expect(expandMacros('x^\\g', { g: { body: '{ab}', nargs: 0 } }).latex).toBe('x^{ab}');
+        });
+
+        it('inside a macro body after substitution', () => {
+            const defs = { ...N, ...parseDefinitions('\\newcommand{\\half}[1]{\\frac#1 2}') };
+            expect(expandMacros('\\half\\N', defs).latex).toBe('\\frac{\\mathbb N} 2');
+        });
     });
 
     it('LibreTexts \\vecs{v}', () => {
@@ -215,5 +257,31 @@ describe('isDefinitionOnly', () => {
         expect(isDefinitionOnly('x^2')).toBe(false);
         expect(isDefinitionOnly('')).toBe(false);
         expect(isDefinitionOnly('\\newcommand{\\a}{unclosed')).toBe(false);
+    });
+});
+
+describe('portableMacros (ruling R24: shadows of standard commands)', () => {
+    it('keeps a shadow whose expansion is standard, drops one that is not', () => {
+        const defs = fromMathJaxConfig({ Re: '\\mathfrak {Re}', Sigma: '\\unicode{x3a3}', R: '\\mathbb R' });
+        expect(portableMacros(defs)).toEqual({
+            Re: { body: '\\mathfrak {Re}', nargs: 0 },
+            R: { body: '\\mathbb R', nargs: 0 },
+        });
+    });
+
+    it('non-standard macros are never dropped, even when not portable', () => {
+        const defs = fromMathJaxConfig({ odd: '\\unicode{x3a3}' });
+        expect(portableMacros(defs)).toEqual(defs);
+    });
+
+    it('self-referential shadows are dropped; dropping one can make another portable', () => {
+        const defs = fromMathJaxConfig({ vec: ['\\vec{\\mathbf #1}', 1], Sigma: '\\unicode{x3a3}', sum: '\\Sigma' });
+        expect(Object.keys(portableMacros(defs))).toEqual(['sum']);
+    });
+
+    it('does not mutate its input', () => {
+        const defs = fromMathJaxConfig({ Sigma: '\\unicode{x3a3}' });
+        portableMacros(defs);
+        expect(Object.keys(defs)).toEqual(['Sigma']);
     });
 });

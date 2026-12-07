@@ -16,7 +16,8 @@
 // \reals \natnums \Complex \cnums) — standard LaTeX has none of them, and
 // they are exactly what sites define for themselves (ProofWiki's `\R`), so
 // they must come from the page's macro table or be flagged. MathJax's
-// `\unicode` is absent for the same reason (MathJax-only).
+// `\unicode` is absent for the same reason (MathJax-only). `\and` and
+// `\sfrac` are absent too: neither KaTeX nor MathJax supports them.
 
 const words = (s: string): string[] => s.trim().split(/\s+/);
 
@@ -179,6 +180,8 @@ const GROUPS: string[] = [
         lim
         intertext shortintertext
         newcommand renewcommand providecommand def gdef edef xdef let DeclareMathOperator
+        colon bra ket braket Bra Ket rule char mathchoice ce pu Dagger plusmn sect exist thetasym
+        textdollar textdegree eqcirc backepsilon vcenter verb relax displaylines
     `),
 ];
 

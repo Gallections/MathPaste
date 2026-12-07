@@ -1,6 +1,8 @@
 import type { MathHit, RendererAdapter, RootMatch } from './types';
 import { ADAPTERS } from './registry';
-import { expandMacros, fromMathJaxConfig, isDefinitionOnly, parseDefinitions, unknownCommands, type MacroTable } from '../macros';
+import {
+    expandMacros, fromMathJaxConfig, isDefinitionOnly, parseDefinitions, portableMacros, unknownCommands, type MacroTable,
+} from '../macros';
 import { queryMacros } from '../bridgeClient';
 
 type Candidate = { root: Element; adapter: RendererAdapter };
@@ -176,10 +178,11 @@ export function pageMacros(): MacroTable {
  * ("macro expansion depth exceeded"); each command that is neither standard
  * nor defined turns it approx with "uses site-specific `\name`". Definitions
  * in the equation itself count too. Approx hits are returned unchanged.
+ * `defs` should already be settled by portableMacros (createHitFinalizer does).
  */
 export function finalizeHit(hit: MathHit, defs: MacroTable): MathHit {
     if (hit.fidelity !== 'exact') return hit;
-    const all = HAS_DEFINITION.test(hit.latex) ? { ...defs, ...parseDefinitions(hit.latex) } : defs;
+    const all = HAS_DEFINITION.test(hit.latex) ? portableMacros({ ...defs, ...parseDefinitions(hit.latex) }) : defs;
     const { latex, capped } = expandMacros(hit.latex, all);
     if (capped) return { ...hit, fidelity: 'approx', notes: [...hit.notes, 'macro expansion depth exceeded'] };
     const unknown = unknownCommands(latex, all);
@@ -200,19 +203,21 @@ export type HitFinalizer = (hit: MathHit | null) => MathHit | null | typeof DEFI
 
 /**
  * One copy's finalisation step, applied to every hit before it is formatted.
- * Exact hits whose source is only definitions become DEFINITION_ONLY; exact
- * hits using any non-standard command go through finalizeHit. The macro
+ * Exact hits whose source is only definitions become DEFINITION_ONLY; every
+ * other exact hit containing a command goes through finalizeHit. The macro
  * table is loaded lazily — only when such a hit appears — and at most once
- * per finalizer, so create one finalizer per copy. Null and approx hits, and
- * hits using only standard commands, pass through untouched.
+ * per finalizer, so create one finalizer per copy; its shadows of standard
+ * commands are settled then, once, by portableMacros (ruling R24), so a
+ * command is treated the same in every hit whatever else the hit contains.
+ * Null and approx hits, and hits without any command, pass through untouched.
  */
 export function createHitFinalizer(loadMacros: () => MacroTable = pageMacros): HitFinalizer {
     let defs: MacroTable | undefined;
     return hit => {
         if (!hit || hit.fidelity !== 'exact') return hit;
         if (isDefinitionOnly(hit.latex)) return DEFINITION_ONLY;
-        if (unknownCommands(hit.latex, {}).length === 0) return hit;
-        defs ??= loadMacros();
+        if (!hit.latex.includes('\\')) return hit;
+        defs ??= portableMacros(loadMacros());
         return finalizeHit(hit, defs);
     };
 }

@@ -281,8 +281,108 @@ function substitute(body: string, args: string[]): string {
 /** Shared across one expandMacros call's recursion: the work budget and whether it ran out. */
 type ExpandState = { capped: boolean; expansions: number; size: number };
 
+/**
+ * Standard commands whose undelimited arguments a bare token can fill, and
+ * how many (an optional `[...]` / `*` is skipped where noted below). A
+ * macro token in such a slot is the whole argument in TeX, so its
+ * expansion must be braced there: `\frac\N\N` → `\frac{\mathbb N}{\mathbb N}`.
+ */
+const ARG_COUNTS: Record<string, number> = {
+    frac: 2, dfrac: 2, tfrac: 2, cfrac: 2, binom: 2, dbinom: 2, tbinom: 2,
+    overset: 2, underset: 2, stackrel: 2, textcolor: 2, colorbox: 2, fcolorbox: 3,
+    sqrt: 1, // optional [index] skipped
+    operatorname: 1, // optional * skipped
+    mathbb: 1, mathbf: 1, mathrm: 1, mathcal: 1, mathfrak: 1, mathscr: 1, mathsf: 1, mathtt: 1,
+    mathit: 1, mathnormal: 1, mathbfit: 1, boldsymbol: 1, bm: 1, pmb: 1,
+    vec: 1, hat: 1, widehat: 1, bar: 1, overline: 1, underline: 1, underbar: 1, tilde: 1, widetilde: 1,
+    utilde: 1, dot: 1, ddot: 1, dddot: 1, ddddot: 1, acute: 1, grave: 1, breve: 1, check: 1,
+    widecheck: 1, mathring: 1, overbrace: 1, underbrace: 1, overrightarrow: 1, overleftarrow: 1,
+    overleftrightarrow: 1, underrightarrow: 1, underleftarrow: 1, underleftrightarrow: 1,
+    text: 1, textrm: 1, textbf: 1, textit: 1, textsf: 1, texttt: 1, textnormal: 1, textup: 1,
+    textmd: 1, textsl: 1, textsc: 1, emph: 1, mbox: 1, hbox: 1, fbox: 1,
+    boxed: 1, cancel: 1, bcancel: 1, xcancel: 1, phantom: 1, hphantom: 1, vphantom: 1, smash: 1,
+    mathop: 1, mathbin: 1, mathrel: 1, mathord: 1, mathopen: 1, mathclose: 1, mathpunct: 1, mathinner: 1,
+    mathllap: 1, mathrlap: 1, mathclap: 1, llap: 1, rlap: 1, clap: 1,
+};
+
+/**
+ * Follows a token stream at one level and says whether each token fills an
+ * argument slot: the script of `^`/`_`, or a pending argument of an
+ * ARG_COUNTS command. A brace group fills one slot as a whole.
+ */
+class ArgSlots {
+    private pending = 0;
+    private slotDepth = 0;
+    private depth = 0;
+    private optionalOk = false;
+    private starOk = false;
+    private inOptional = false;
+
+    /** Feeds token `t` (`isMacro`: it is about to be expanded); true when it fills a slot. */
+    see(t: Token, isMacro: boolean): boolean {
+        if (t.kind === 'comment' || (t.kind === 'char' && isSpace(t.ch))) return false;
+        if (t.kind === 'char') {
+            if (t.ch === '{') {
+                if (!this.inOptional && this.depth === this.slotDepth && this.pending > 0) this.pending--;
+                this.depth++;
+                this.optionalOk = this.starOk = false;
+                return false;
+            }
+            if (t.ch === '}') {
+                this.depth--;
+                if (this.depth < this.slotDepth) this.pending = 0;
+                return false;
+            }
+            if (this.inOptional) {
+                if (t.ch === ']' && this.depth === this.slotDepth) this.inOptional = false;
+                return false;
+            }
+            if (t.ch === '[' && this.optionalOk && this.depth === this.slotDepth) {
+                this.inOptional = true;
+                this.optionalOk = false;
+                return false;
+            }
+            if (t.ch === '*' && this.starOk) {
+                this.starOk = false;
+                return false;
+            }
+        } else if (this.inOptional) {
+            return false;
+        }
+        const inSlot = this.depth === this.slotDepth && this.pending > 0;
+        if (inSlot) this.pending--;
+        this.optionalOk = this.starOk = false;
+        if (t.kind === 'char' && (t.ch === '^' || t.ch === '_')) {
+            this.pending = 1;
+            this.slotDepth = this.depth;
+        } else if (t.kind === 'cs' && !isMacro && hasOwn(ARG_COUNTS, t.name)) {
+            this.pending = ARG_COUNTS[t.name];
+            this.slotDepth = this.depth;
+            this.optionalOk = t.name === 'sqrt';
+            this.starOk = t.name === 'operatorname';
+        }
+        return inSlot;
+    }
+}
+
+/** `text` braced unless it already is a single token or a single brace group. */
+function asArgument(text: string): string {
+    let count = 0;
+    for (let i = 0; i < text.length && count < 2;) {
+        if (isSpace(text[i])) {
+            i++;
+            continue;
+        }
+        const g = text[i] === '{' ? readGroup(text, i) : null;
+        i = g ? g.end : tokenAt(text, i).end;
+        count++;
+    }
+    return count === 1 ? text.trim() : `{${text}}`;
+}
+
 function expand(s: string, defs: MacroTable, depth: number, maxDepth: number, st: ExpandState): string {
     const w = new TokenWriter();
+    const slots = new ArgSlots();
     for (let i = 0; i < s.length;) {
         const t = tokenAt(s, i);
         if (t.kind === 'cs' && DEFINERS.has(t.name)) {
@@ -293,7 +393,9 @@ function expand(s: string, defs: MacroTable, depth: number, maxDepth: number, st
                 continue;
             }
         }
-        if (t.kind === 'cs' && hasOwn(defs, t.name)) {
+        const isMacro = t.kind === 'cs' && hasOwn(defs, t.name);
+        const inSlot = slots.see(t, isMacro);
+        if (t.kind === 'cs' && isMacro) {
             if (depth >= maxDepth || st.expansions >= MAX_EXPANSIONS || st.size > MAX_LENGTH) {
                 st.capped = true;
                 w.token(s.slice(t.start, t.end));
@@ -318,7 +420,8 @@ function expand(s: string, defs: MacroTable, depth: number, maxDepth: number, st
             const body = substitute(def.body, args);
             st.expansions++;
             st.size += body.length;
-            w.insert(expand(body, defs, depth + 1, maxDepth, st));
+            const expanded = expand(body, defs, depth + 1, maxDepth, st);
+            w.insert(inSlot ? asArgument(expanded) : expanded);
             i = j;
             continue;
         }
@@ -376,4 +479,33 @@ export function isDefinitionOnly(src: string): boolean {
         i = d.end;
     }
     return defined;
+}
+
+/** True when `name`'s definition expands fully, within the caps, to standard commands only. */
+function expandsPortably(name: string, table: MacroTable): boolean {
+    const { latex, capped } = expandMacros(table[name].body, table);
+    return !capped && unknownCommands(latex, table).length === 0;
+}
+
+/**
+ * `defs` minus every macro that shadows a standard command non-portably
+ * (ruling R24): a site redefinition of a standard command is kept only when
+ * its full expansion uses standard commands alone (ProofWiki `\Re` →
+ * `\mathfrak {Re}` is kept; `\Sigma` → `\unicode{x3a3}` is dropped, so
+ * `\Sigma` stays as written). Decided per command from the table alone —
+ * never from the equation being copied — and repeated until stable, since
+ * dropping one shadow can make another portable.
+ */
+export function portableMacros(defs: MacroTable): MacroTable {
+    const table: MacroTable = { ...defs };
+    for (let changed = true; changed;) {
+        changed = false;
+        for (const name of Object.keys(table)) {
+            if (STANDARD_COMMANDS.has(name) && !expandsPortably(name, table)) {
+                delete table[name];
+                changed = true;
+            }
+        }
+    }
+    return table;
 }

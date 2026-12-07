@@ -80,6 +80,10 @@ const SNAPSHOT_AND_CHAT_SOURCES = [
     '\\cfrac{1}{1 + \\cfrac{1}{2}} \\tfrac12 \\sqrt[3]{x} \\ldots \\cdots \\vdots \\ddots \\infty \\emptyset \\varnothing',
     'A \\subseteq B \\cap C \\cup D \\setminus E, \\quad \\neg p \\land q \\lor r, \\quad x \\equiv y \\pmod{n}',
     '\\operatorname*{argmin}_{x} \\; \\| x \\|^2 + \\lambda \\| x \\|_1, \\quad \\langle u, v \\rangle',
+    'f\\colon X\\to Y',
+    '\\bra{\\psi} \\ket{\\phi} \\braket{\\psi|\\phi} \\Bra{x} \\Ket{y} \\ce{H2O} \\pu{1 m/s} \\rule{1em}{1pt}',
+    '\\Dagger \\plusmn \\text{\\sect} \\exist \\thetasym \\text{\\textdollar\\textdegree} \\eqcirc \\backepsilon \\relax',
+    '\\displaylines{a = b \\\\ c = d} \\mathchoice{a}{b}{c}{d} \\verb|x| \\char"263a \\vcenter{x}',
 ];
 
 beforeEach(() => {

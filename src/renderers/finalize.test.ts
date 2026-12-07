@@ -5,6 +5,10 @@ import { htmlToElement } from '../testHelpers/katexFixtures';
 import type { CopyReport, MathHit } from './types';
 import proofwikiMacro from './__fixtures__/proofwiki-mj4-chtml-macro.html?raw';
 import libretexts from './__fixtures__/libretexts-synthetic-mj4-chtml.html?raw';
+// ProofWiki's full MathJax.config.tex.macros (297 entries), captured live 2026-12-06.
+import proofwikiTable from './__fixtures__/proofwiki-macros.json?raw';
+import { expandMacros, fromMathJaxConfig, portableMacros, unknownCommands } from '../macros';
+import { STANDARD_COMMANDS } from '../standardCommands';
 
 // proofwiki-mj4-chtml-macro: one paragraph of https://proofwiki.org/wiki/Quadratic_Formula,
 // captured 2026-12-06 (headless Chromium, MathJax 4.1.3 CHTML). Its source
@@ -134,15 +138,59 @@ describe('createHitFinalizer', () => {
         expect(finalize(exactHit('\\newcommand{\\vecs}[1]{\\mathbf{#1}}'))).toBe(DEFINITION_ONLY);
     });
 
-    it('passes null and approx through, and leaves all-standard hits untouched', () => {
+    it('passes null, approx and command-free hits through without loading the table', () => {
         const load = vi.fn(() => ({}));
         const finalize = createHitFinalizer(load);
-        const std = exactHit('\\frac{a}{b} \\Rightarrow \\mathbb{R}');
+        const plain = exactHit('x^2 + y_1 = 0');
         const approx = exactHit('\\R', { fidelity: 'approx' });
         expect(finalize(null)).toBeNull();
-        expect(finalize(std)).toBe(std);
+        expect(finalize(plain)).toBe(plain);
         expect(finalize(approx)).toBe(approx);
         expect(load).not.toHaveBeenCalled();
+    });
+
+    it('leaves an all-standard hit untouched when nothing shadows its commands', () => {
+        const finalize = createHitFinalizer(() => ({ R: { body: '\\mathbb{R}', nargs: 0 } }));
+        const std = exactHit('\\frac{a}{b} \\Rightarrow \\mathbb{R}');
+        expect(finalize(std)).toBe(std);
+    });
+
+    describe('shadowed standard commands, real ProofWiki table (ruling R24)', () => {
+        const table = () => fromMathJaxConfig(JSON.parse(proofwikiTable));
+
+        it('the table really shadows \\Sigma non-portably and \\Re portably', () => {
+            const t = table();
+            expect(t.Sigma.body).toBe('\\unicode{x3a3}');
+            expect(t.Re.body).toBe('\\mathfrak {Re}');
+        });
+
+        it('\\Sigma stays and \\Re expands, whether or not the hit also uses \\R, in either order', () => {
+            for (const order of [['a', 'b'], ['b', 'a']]) {
+                const finalize = createHitFinalizer(table);
+                const hits: Record<string, MathHit> = {
+                    a: exactHit('\\Sigma + \\Re z'),
+                    b: exactHit('\\Sigma + \\Re z \\in \\R'),
+                };
+                const out = Object.fromEntries(order.map(k => [k, finalize(hits[k]) as MathHit]));
+                expect(out.a).toMatchObject({ latex: '\\Sigma + \\mathfrak {Re} z', fidelity: 'exact', notes: [] });
+                expect(out.b).toMatchObject({ latex: '\\Sigma + \\mathfrak {Re} z \\in \\mathbb R', fidelity: 'exact', notes: [] });
+            }
+        });
+
+        it('a hit with only \\Sigma is left untouched', () => {
+            const hit = exactHit('\\Sigma_{i} x_i');
+            expect(createHitFinalizer(table)(hit)).toBe(hit);
+        });
+
+        it('every macro left in the table expands to standard commands or is non-standard itself', () => {
+            const portable = portableMacros(table());
+            for (const name of Object.keys(portable)) {
+                if (!STANDARD_COMMANDS.has(name)) continue;
+                const { latex, capped } = expandMacros(portable[name].body, portable);
+                expect(capped).toBe(false);
+                expect(unknownCommands(latex, portable)).toEqual([]);
+            }
+        });
     });
 
     it('loads the macro table lazily, at most once', () => {
@@ -193,6 +241,13 @@ describe('copy pipeline with site macros', () => {
         expect(reports).toEqual([expect.objectContaining({ total: 1, exact: 1, approx: 0, notes: [] })]);
     });
 
+    it('ProofWiki with its real 297-entry table → exact `\\mathbb R`, as on the live page', async () => {
+        installMathJaxMacros(JSON.parse(proofwikiTable));
+        const { out, reports } = await copyWithReport('math_paste_LaTex', proofwikiMacro);
+        expect(out.plain).toContain('Let a, b, c \\in \\mathbb R.');
+        expect(reports).toEqual([expect.objectContaining({ total: 1, exact: 1, approx: 0, notes: [] })]);
+    });
+
     for (const format of ['math_paste_LaTex', 'math_paste_Markdown', 'math_paste_Word', 'math_paste_Typst']) {
         it(`${format}: LibreTexts hidden definition is dropped from output and report; \\vecs expands`, async () => {
             const { out, reports } = await copyWithReport(format, LIBRETEXTS);
@@ -225,7 +280,7 @@ describe('copy pipeline with site macros', () => {
         })]);
     });
 
-    it('asks the bridge for macros at most once per copy, and not at all for standard-only math', async () => {
+    it('asks the bridge for macros at most once per copy, and not at all for command-free math', async () => {
         installMathJaxMacros({ R: '\\mathbb{R}' });
         const twice = proofwikiMacro + proofwikiMacro;
         const q = countMacroQueries();
@@ -234,8 +289,10 @@ describe('copy pipeline with site macros', () => {
             expect(q.count).toBe(1);
             await copyWithReport('math_paste_Markdown', twice);
             expect(q.count).toBe(2);
-            await copyWithReport('math_paste_LaTex', '<mjx-container><mjx-math data-latex="\\frac{a}{b}">x</mjx-math></mjx-container>');
+            await copyWithReport('math_paste_LaTex', '<mjx-container><mjx-math data-latex="x^2+1">x</mjx-math></mjx-container>');
             expect(q.count).toBe(2);
+            await copyWithReport('math_paste_LaTex', '<mjx-container><mjx-math data-latex="\\frac{a}{b}">x</mjx-math></mjx-container>');
+            expect(q.count).toBe(3); // a standard command may be shadowed (R24): the table is consulted
         } finally {
             q.stop();
         }
