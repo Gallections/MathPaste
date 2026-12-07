@@ -2,7 +2,7 @@ import { htmlToMarkdown } from './markdownUtils';
 import { latexToMathMLReport } from './latexToMathML';
 import { latexToAsciiMath } from './latexToAsciiMath';
 import { buildCopyReport, dispatchCopyReport, WORD_FORMAT_ID } from './copyReport';
-import { findRoots, intersectingRoots, extractHit, pairClonedRoots, pairLiveSourcedRoots } from './renderers/resolve';
+import { findRoots, intersectingRoots, extractHit, pairClonedRoots } from './renderers/resolve';
 import type { FormatFn, FormatOutput, MathHit, ReportEntry, ReportedHit, RootMatch } from './renderers/types';
 import { getStoredFormat, getStoredFunctionalityEnabled, getStoredGeneration, onFormatChange, onFunctionalityEnabledChange } from './state';
 
@@ -252,7 +252,7 @@ export function markdownFromClone(container: HTMLElement, ranges: Range[]): stri
 /** markdownFromClone plus one report entry per cloned root, in document order. */
 export function markdownFromCloneWithReport(container: HTMLElement, ranges: Range[]): { text: string; results: ReportEntry[] } {
     // Unfiltered (nulls kept) — pairClonedRoots pairs by index.
-    const paired = pairClonedRoots(container, liveEntriesFor(ranges));
+    const paired = pairClonedRoots(container, () => liveEntriesFor(ranges));
 
     const results = findRoots(container).map((m): ReportEntry => {
         const hit = paired.get(m.root);
@@ -366,7 +366,7 @@ export function processHTMLForWord(
     ranges: Range[] = [],
 ): { html: string; text: string; replaced: number; results: ReportEntry[] } {
     const clone = htmlBody.cloneNode(true) as HTMLElement;
-    const paired = pairLiveSourcedRoots(clone, () => liveEntriesFor(ranges));
+    const paired = pairClonedRoots(clone, () => liveEntriesFor(ranges));
     let replaced = 0;
 
     const results = findRoots(clone).map((m): ReportEntry => {
@@ -514,8 +514,9 @@ function setUpMathPaste(event: ClipboardEvent, imgId: string | null) {
  * text, and returns the result together with a count of replacements made
  * and one report entry per root. All surrounding formatting is preserved;
  * roots nothing could convert keep their visible content (stripUnconverted).
- * `ranges` (the live selection) lets a `liveSource` adapter's cloned root
- * borrow its live hit — MathJax's bridge answers only for live containers.
+ * `ranges` (the live selection) lets a cloned root that isn't exact borrow
+ * its live hit (pairClonedRoots) — e.g. a partial KaTeX selection that lost
+ * its annotation, or a MathJax container only the MAIN-world bridge can read.
  */
 export function processHTML(
     htmlBody: HTMLElement,
@@ -523,7 +524,7 @@ export function processHTML(
     ranges: Range[] = [],
 ): { html: string; text: string; replaced: number; results: ReportEntry[] } {
     const clone = htmlBody.cloneNode(true) as HTMLElement;
-    const paired = pairLiveSourcedRoots(clone, () => liveEntriesFor(ranges));
+    const paired = pairClonedRoots(clone, () => liveEntriesFor(ranges));
     let replaced = 0;
 
     const results = findRoots(clone).map((m): ReportEntry => {

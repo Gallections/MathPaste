@@ -30,11 +30,20 @@ async function launch(userDataDir, headless) {
 }
 
 // Runs in the page's main world; dispatches a copy event on the selection.
-function copyInPage(selector) {
+// With `startInside`, the selection starts at the first text node inside that
+// selector (within `selector`'s element) — a partial selection, like a drag
+// that begins mid-equation — and still ends at the end of the element.
+function copyInPage([selector, startInside]) {
   const el = document.querySelector(selector);
   if (!el) return { error: `selector not found: ${selector}` };
   const range = document.createRange();
   range.selectNodeContents(el);
+  if (startInside) {
+    const inner = el.querySelector(startInside);
+    const first = inner && document.createTreeWalker(inner, NodeFilter.SHOW_TEXT).nextNode();
+    if (!first) return { error: `startInside not found: ${startInside}` };
+    range.setStart(first, 0);
+  }
   const sel = window.getSelection();
   sel.removeAllRanges();
   sel.addRange(range);
@@ -75,7 +84,7 @@ try {
       await page.goto(c.url, { waitUntil: 'domcontentloaded', timeout: 45000 });
       await page.waitForTimeout(6000);
       const blocked = page.url().includes('/sorry/');
-      const r = await page.evaluate(copyInPage, c.select);
+      const r = await page.evaluate(copyInPage, [c.select, c.startInside]);
       await page.close();
       if (r.error) {
         detail = blocked ? `blocked by captcha; ${r.error}` : r.error;

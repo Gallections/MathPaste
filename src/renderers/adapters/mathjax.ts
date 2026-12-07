@@ -84,7 +84,6 @@ export const mathjaxAdapter: RendererAdapter = {
     priority: 60,
     selector: 'mjx-container',
     duplicateSelector: 'mjx-assistive-mml',
-    liveSource: true, // queryTex answers only for connected containers
     rootOf: el => el.closest('mjx-container'),
     extract,
 };

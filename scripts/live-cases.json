@@ -7,6 +7,14 @@
     "expectText": "\\dfrac"
   },
   {
+    "name": "brilliant-katex-partial",
+    "url": "https://brilliant.org/wiki/quadratic-formula/",
+    "select": ".katex-display:has(.mfrac)",
+    "startInside": ".katex-html",
+    "format": "math_paste_LaTex",
+    "expectText": "\\dfrac"
+  },
+  {
     "name": "arxiv-html",
     "url": "https://arxiv.org/html/1706.03762v7",
     "select": "table.ltx_equation",

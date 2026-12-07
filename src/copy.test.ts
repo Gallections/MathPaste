@@ -304,6 +304,21 @@ describe('markdownFromClone', () => {
         expect(markdownFromClone(clone, [])).toBe('See\n\n$$\\frac{d}{dx}$$');
     });
 
+    it('GUARD (R23): clone and live root counts differ → no neighbour borrowing', async () => {
+        const { markdownFromClone } = await loadCopy();
+        const { KATEX_HTML_ONLY_FRAC } = await import('./testHelpers/katexFixtures');
+        // Two live equations, but the clone holds one annotation-less root:
+        // positional pairing would hand it live equation 0 ("a"), the wrong one.
+        document.body.innerHTML = '';
+        document.body.append(makeKatexDisplayWithMathML('a', 'A'), makeKatexDisplayWithMathML('b', 'B'));
+        const range = document.createRange();
+        range.selectNodeContents(document.body);
+        const clone = document.createElement('div');
+        clone.innerHTML = `<span class="katex-display">${KATEX_HTML_ONLY_FRAC}</span>`;
+
+        expect(markdownFromClone(clone, [range])).toBe('$$\\frac{d}{dx}$$');
+    });
+
     it('INTENTIONAL: mjx-container without display but containing math[display=block] is block (was inline)', async () => {
         const { markdownFromClone } = await loadCopy();
         document.body.innerHTML = '<mjx-container><math display="block">' +

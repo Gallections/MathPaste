@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { findRoots, intersectingRoots, extractHit, pairClonedRoots, pairLiveSourcedRoots } from './resolve';
+import { findRoots, intersectingRoots, extractHit, pairClonedRoots } from './resolve';
 import { ADAPTERS, combinedSelector } from './registry';
 import { katexAdapter } from './adapters/katex';
 import { mathjax2Adapter } from './adapters/mathjax2';
@@ -373,7 +373,7 @@ describe('pairClonedRoots', () => {
     });
 });
 
-describe('pairLiveSourcedRoots', () => {
+describe('pairClonedRoots — every adapter, lazy, misalignment guard', () => {
     const approxFake = (id: string, extra: Partial<RendererAdapter> = {}) => fakeAdapter({
         id,
         selector: `.${id}`,
@@ -382,9 +382,9 @@ describe('pairLiveSourcedRoots', () => {
         }),
         ...extra,
     });
-    const liveHit = (latex: string): MathHit => ({
+    const liveHit = (latex: string, adapter: string): MathHit => ({
         root: document.createElement('span'), companions: [], latex, isBlock: true,
-        fidelity: 'exact', adapter: 'live', notes: [],
+        fidelity: 'exact', adapter, notes: [],
     });
 
     function cloneOf(...classes: string[]): { clone: HTMLElement; roots: HTMLElement[] } {
@@ -398,50 +398,90 @@ describe('pairLiveSourcedRoots', () => {
         return { clone, roots };
     }
 
-    it('only a liveSource adapter\'s non-exact root borrows its live hit (rebased onto the clone)', () => {
-        const plain = approxFake('plain');
-        const sourced = approxFake('sourced', { liveSource: true });
-        const { clone, roots } = cloneOf('plain', 'sourced');
-        const map = pairLiveSourcedRoots(clone, () => [liveHit('live0'), liveHit('live1')], [plain, sourced]);
-        expect(map.get(roots[0])).toMatchObject({ latex: 'own-plain', fidelity: 'approx' });
+    it("any adapter's non-exact root borrows its live hit (rebased onto the clone)", () => {
+        const one = approxFake('one');
+        const two = approxFake('two', { priority: 98 });
+        const { clone, roots } = cloneOf('one', 'two');
+        const map = pairClonedRoots(clone, () => [liveHit('live0', 'one'), liveHit('live1', 'two')], [one, two]);
+        expect(map.get(roots[0])).toMatchObject({ latex: 'live0', fidelity: 'exact', root: roots[0], companions: [] });
         expect(map.get(roots[1])).toMatchObject({ latex: 'live1', fidelity: 'exact', root: roots[1], companions: [] });
     });
 
     it('an exact own extract is kept, and live hits are never computed', () => {
-        const exact = fakeAdapter({ id: 'ex', selector: '.ex', liveSource: true });
+        const exact = fakeAdapter({ id: 'ex', selector: '.ex' });
         const { clone, roots } = cloneOf('ex');
-        const live = vi.fn(() => [liveHit('live')]);
-        const map = pairLiveSourcedRoots(clone, live, [exact]);
+        const live = vi.fn(() => [liveHit('live', 'ex')]);
+        const map = pairClonedRoots(clone, live, [exact]);
         expect(map.get(roots[0])!.latex).toBe('fake');
         expect(live).not.toHaveBeenCalled();
     });
 
-    it('no liveSource roots → live hits are never computed', () => {
-        const { clone } = cloneOf('plain');
-        const live = vi.fn(() => [liveHit('live')]);
-        pairLiveSourcedRoots(clone, live, [approxFake('plain')]);
-        expect(live).not.toHaveBeenCalled();
-    });
-
     it('live hits are computed at most once', () => {
-        const sourced = approxFake('sourced', { liveSource: true });
-        const { clone } = cloneOf('sourced', 'sourced');
-        const live = vi.fn(() => [liveHit('a'), liveHit('b')]);
-        pairLiveSourcedRoots(clone, live, [sourced]);
+        const fake = approxFake('one');
+        const { clone } = cloneOf('one', 'one');
+        const live = vi.fn(() => [liveHit('a', 'one'), liveHit('b', 'one')]);
+        pairClonedRoots(clone, live, [fake]);
         expect(live).toHaveBeenCalledTimes(1);
     });
 
     it('no live hit at that index → own approx hit; own null and no live → absent', () => {
-        const sourced = approxFake('sourced', { liveSource: true });
-        const nothing = fakeAdapter({ id: 'none', selector: '.none', liveSource: true, extract: () => null });
-        const { clone, roots } = cloneOf('sourced', 'none');
-        const map = pairLiveSourcedRoots(clone, () => [null], [sourced, nothing]);
-        expect(map.get(roots[0])).toMatchObject({ latex: 'own-sourced', fidelity: 'approx' });
+        const fake = approxFake('one');
+        const nothing = fakeAdapter({ id: 'none', selector: '.none', extract: () => null });
+        const { clone, roots } = cloneOf('one', 'none');
+        const map = pairClonedRoots(clone, () => [null, null], [fake, nothing]);
+        expect(map.get(roots[0])).toMatchObject({ latex: 'own-one', fidelity: 'approx' });
         expect(map.has(roots[1])).toBe(false);
     });
 
-    it('the MathJax adapter opts in; no other registered adapter does', () => {
-        expect(ADAPTERS.filter(a => a.liveSource).map(a => a.id)).toEqual(['mathjax']);
+    it('GUARD: more live roots than cloned roots → no borrowing (keeps own results)', () => {
+        const fake = approxFake('one');
+        const nothing = fakeAdapter({ id: 'none', selector: '.none', extract: () => null });
+        const { clone, roots } = cloneOf('one', 'none');
+        const live = [liveHit('neighbour', 'one'), liveHit('x', 'none'), liveHit('y', 'one')];
+        const map = pairClonedRoots(clone, live, [fake, nothing]);
+        expect(map.get(roots[0])).toMatchObject({ latex: 'own-one', fidelity: 'approx' });
+        expect(map.has(roots[1])).toBe(false);
+    });
+
+    it('GUARD: fewer live roots than cloned roots → no borrowing', () => {
+        const fake = approxFake('one');
+        const { clone, roots } = cloneOf('one', 'one');
+        const map = pairClonedRoots(clone, [liveHit('only', 'one')], [fake]);
+        expect(roots.map(r => map.get(r)!.latex)).toEqual(['own-one', 'own-one']);
+    });
+
+    it('GUARD: a live hit from a different adapter and of a different shape is never borrowed', () => {
+        const fake = approxFake('one');
+        const { clone, roots } = cloneOf('one');
+        const map = pairClonedRoots(clone, [liveHit('other', 'two')], [fake]);
+        expect(map.get(roots[0])).toMatchObject({ latex: 'own-one', fidelity: 'approx' });
+    });
+
+    it("a different adapter's live hit is borrowed when its root or a companion has the cloned root's shape", () => {
+        const fake = approxFake('one');
+        const { clone, roots } = cloneOf('one', 'one');
+        const shaped = document.createElement('span');
+        shaped.className = 'one';
+        const viaRoot = { ...liveHit('via-root', 'two'), root: shaped };
+        const viaCompanion = { ...liveHit('via-companion', 'two'), companions: [shaped.cloneNode()] };
+        const map = pairClonedRoots(clone, [viaRoot, viaCompanion], [fake]);
+        expect(roots.map(r => map.get(r)!.latex)).toEqual(['via-root', 'via-companion']);
+    });
+
+    it('GUARD: an extra live MathJax 2 root the clone lacks does not shift the pairing onto a neighbour', () => {
+        // Live: two MathJax 2 equations; the selection reaches the first one only
+        // through its <script> companion, so the live list has 2 roots, the clone 1.
+        document.body.innerHTML = '';
+        const frame = (tex: string) => `<span class="MathJax" id="MathJax-Element-${tex}-Frame">${tex}</span>`
+            + `<script type="math/tex" id="MathJax-Element-${tex}">${tex}</script>`;
+        document.body.innerHTML = `<p>${frame('a')}</p><p>${frame('b')}</p>`;
+        const live = intersectingRoots([rangeOver(document.body)]).map(extractHit);
+        const clone = document.createElement('div');
+        clone.innerHTML = '<span class="MathJax" id="MathJax-Element-b-Frame">b</span>';
+        const map = pairClonedRoots(clone, live);
+        const only = clone.querySelector('.MathJax')!;
+        expect(live).toHaveLength(2);
+        expect(map.get(only)?.latex).not.toBe('a');
     });
 });
 

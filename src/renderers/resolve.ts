@@ -89,50 +89,57 @@ export function extractHit(m: RootMatch): MathHit | null {
 }
 
 /**
- * Pairs each root in a cloned selection with a hit, positionally (both lists
- * reflect the same selection in document order). Cloned root i uses its own
- * extract when exact, else live hit i when present, else its own approx hit.
- * A borrowed live hit is rebased onto the clone (`root`/`companions` are the
- * cloned nodes) so callers never touch live page nodes through it.
- * `liveHits` must be index-aligned with the live roots; a null entry keeps
- * the alignment for a live root that yielded nothing. Does not mutate `clone`.
+ * Cheap same-equation check for positional pairing: the same adapter, or a
+ * live root/companion with the cloned root's tag and class (a clone copies
+ * both). The second covers a clone whose root a different adapter claims —
+ * e.g. Wikipedia's visible mjx-container cloned without its MathML sibling.
  */
-export function pairClonedRoots(
-    clone: ParentNode,
-    liveHits: ReadonlyArray<MathHit | null>,
-    adapters: readonly RendererAdapter[] = ADAPTERS,
-): Map<Element, MathHit> {
-    return pairRoots(clone, () => liveHits, adapters, () => true);
+function sameEquation(cloned: RootMatch, live: MathHit): boolean {
+    if (live.adapter === cloned.adapter.id) return true;
+    const { localName, className } = cloned.root;
+    return [live.root, ...live.companions].some(n =>
+        n instanceof Element && n.localName === localName && n.className === className);
 }
 
 /**
- * Like pairClonedRoots, but only roots whose adapter sets `liveSource` may
- * borrow a live hit; every other cloned root keeps its own extract. The live
- * hits are computed (by calling `liveHits`) only when such a root needs one.
+ * Pairs each root in a cloned selection with a hit, positionally (both lists
+ * reflect the same selection in document order). Cloned root i uses its own
+ * extract when exact, else live hit i when present, else its own approx hit.
+ * A cloned selection often loses an equation's source (a partial KaTeX
+ * selection drops its annotation; a detached MathJax container can't reach
+ * the MAIN-world bridge), which the live page still has.
+ *
+ * A borrowed live hit is rebased onto the clone (`root`/`companions` are the
+ * cloned nodes) so callers never touch live page nodes through it.
+ * `liveHits` must be index-aligned with the live roots; a null entry keeps
+ * the alignment for a live root that yielded nothing. Pass a function to
+ * compute them lazily: it is called at most once, and only when a cloned
+ * root isn't exact.
+ *
+ * Misalignment guard: nothing is borrowed when the clone and live root
+ * counts differ (the selection reaches a live root the clone lacks, e.g. a
+ * MathJax 2 equation through its script companion alone), and live hit i is
+ * borrowed only when it plausibly is the same equation (sameEquation). A skipped root keeps
+ * its own result, which the copy report already counts as approx or
+ * unconverted. Does not mutate `clone`.
  */
-export function pairLiveSourcedRoots(
+export function pairClonedRoots(
     clone: ParentNode,
-    liveHits: () => ReadonlyArray<MathHit | null>,
+    liveHits: ReadonlyArray<MathHit | null> | (() => ReadonlyArray<MathHit | null>),
     adapters: readonly RendererAdapter[] = ADAPTERS,
 ): Map<Element, MathHit> {
-    return pairRoots(clone, liveHits, adapters, m => m.adapter.liveSource === true);
-}
-
-function pairRoots(
-    clone: ParentNode,
-    liveHits: () => ReadonlyArray<MathHit | null>,
-    adapters: readonly RendererAdapter[],
-    mayBorrow: (m: RootMatch) => boolean,
-): Map<Element, MathHit> {
+    const roots = findRoots(clone, adapters);
     const paired = new Map<Element, MathHit>();
     let live: ReadonlyArray<MathHit | null> | undefined;
-    findRoots(clone, adapters).forEach((m, i) => {
+    roots.forEach((m, i) => {
         const own = extractHit(m);
         let chosen = own;
-        if (own?.fidelity !== 'exact' && mayBorrow(m)) {
-            live ??= liveHits();
-            const borrowed = live[i];
-            if (borrowed) chosen = { ...borrowed, root: m.root, companions: m.companions };
+        if (own?.fidelity !== 'exact') {
+            live ??= typeof liveHits === 'function' ? liveHits() : liveHits;
+            const borrowed = live.length === roots.length ? live[i] : null;
+            if (borrowed && sameEquation(m, borrowed)) {
+                chosen = { ...borrowed, root: m.root, companions: m.companions };
+            }
         }
         if (chosen) paired.set(m.root, chosen);
     });

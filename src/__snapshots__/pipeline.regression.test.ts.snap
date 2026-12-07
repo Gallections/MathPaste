@@ -434,16 +434,16 @@ exports[`copy pipeline regression snapshots > mathjaxNoAnnotation > math_paste_W
 
 exports[`copy pipeline regression snapshots > partialSelection > math_paste_AsciiMath 1`] = `
 {
-  "html": "<html><body>x<p>Tail</p></body></html>",
-  "plain": "xTail",
+  "html": "<html><body>x^2<p>Tail</p></body></html>",
+  "plain": "x^2Tail",
   "prevented": true,
 }
 `;
 
 exports[`copy pipeline regression snapshots > partialSelection > math_paste_LaTex 1`] = `
 {
-  "html": "<html><body>x<p>Tail</p></body></html>",
-  "plain": "xTail",
+  "html": "<html><body>x^2<p>Tail</p></body></html>",
+  "plain": "x^2Tail",
   "prevented": true,
 }
 `;
@@ -460,16 +460,16 @@ Tail",
 
 exports[`copy pipeline regression snapshots > partialSelection > math_paste_MathJax 1`] = `
 {
-  "html": "<html><body>\\[x\\]<p>Tail</p></body></html>",
-  "plain": "\\[x\\]Tail",
+  "html": "<html><body>\\[x^2\\]<p>Tail</p></body></html>",
+  "plain": "\\[x^2\\]Tail",
   "prevented": true,
 }
 `;
 
 exports[`copy pipeline regression snapshots > partialSelection > math_paste_MediaWiki 1`] = `
 {
-  "html": "<html><body>&lt;math display="block"&gt;x&lt;/math&gt;<p>Tail</p></body></html>",
-  "plain": "<math display="block">x</math>Tail",
+  "html": "<html><body>&lt;math display="block"&gt;x^2&lt;/math&gt;<p>Tail</p></body></html>",
+  "plain": "<math display="block">x^2</math>Tail",
   "prevented": true,
 }
 `;
@@ -484,24 +484,24 @@ exports[`copy pipeline regression snapshots > partialSelection > math_paste_None
 
 exports[`copy pipeline regression snapshots > partialSelection > math_paste_Obsidian 1`] = `
 {
-  "html": "<html><body>$$x$$<p>Tail</p></body></html>",
-  "plain": "$$x$$Tail",
+  "html": "<html><body>$$x^2$$<p>Tail</p></body></html>",
+  "plain": "$$x^2$$Tail",
   "prevented": true,
 }
 `;
 
 exports[`copy pipeline regression snapshots > partialSelection > math_paste_Typst 1`] = `
 {
-  "html": "<html><body>$ x $<p>Tail</p></body></html>",
-  "plain": "$ x $Tail",
+  "html": "<html><body>$ x^2 $<p>Tail</p></body></html>",
+  "plain": "$ x^2 $Tail",
   "prevented": true,
 }
 `;
 
 exports[`copy pipeline regression snapshots > partialSelection > math_paste_Word 1`] = `
 {
-  "html": "<html><body><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>x</mi></mrow></math><p>Tail</p></body></html>",
-  "plain": "xTail",
+  "html": "<html><body><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi></mrow><annotation encoding="application/x-tex">x^2</annotation></semantics></math><p>Tail</p></body></html>",
+  "plain": "xx^2Tail",
   "prevented": true,
 }
 `;
