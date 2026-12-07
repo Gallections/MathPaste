@@ -89,6 +89,29 @@ describe('source selection', () => {
         expect(extractHit(ms[0])).toMatchObject({ latex: '\\alpha+\\beta', isBlock: false });
     });
 
+    it('logo/icon images with latex-ish classes and plain-word alts never match', () => {
+        for (const cls of ['latex-logo', 'wp-latex-logo', 'latex-icon', 'no-latex', 'xlatex']) {
+            expect(matches(`<img src="https://example.org/a.png" class="${cls}" alt="LaTeX">`)).toHaveLength(0);
+        }
+        // Even a whole latex token needs a TeX-looking alt.
+        expect(matches('<img src="https://example.org/a.png" class="latex" alt="LaTeX logo">')).toHaveLength(0);
+        expect(matches('<img src="https://example.org/a.png" class="site-logo latex" alt="x^2">')).toHaveLength(1);
+        expect(matches('<img src="https://example.org/a.png" class="wp-latex" alt="{u(x,t)}">')).toHaveLength(1);
+    });
+
+    it('accepts s.wordpress.com and *.wp.com latex.php, rejects lookalike hosts and paths', () => {
+        const u = (host: string, path = '/latex.php') => `<img src="https://${host}${path}?latex=x%5E2" alt="">`;
+        expect(matches(u('s.wordpress.com'))).toHaveLength(1);
+        expect(matches(u('s1.wp.com'))).toHaveLength(1);
+        expect(matches(u('evil-wp.com'))).toHaveLength(0);
+        expect(matches(u('wp.com.evil.org'))).toHaveLength(0);
+        expect(matches(u('s0.wp.com', '/other.php'))).toHaveLength(0);
+    });
+
+    it('leading whitespace before \displaystyle still makes a block', () => {
+        expect(extractHit(matches(wp('  \\displaystyle x', ''))[0])).toMatchObject({ latex: '\\displaystyle x',isBlock: true });
+    });
+
     it('class latex with empty or blank alt has no root', () => {
         expect(matches('<img src="https://example.org/a.png" class="latex" alt="">')).toHaveLength(0);
         expect(matches('<img src="https://example.org/a.png" class="latex" alt="  ">')).toHaveLength(0);
@@ -112,6 +135,12 @@ describe('codecogs and quicklatex (synthetic markup)', () => {
         expect(extractHit(ms[0])).toMatchObject({ latex: 'x^2', isBlock: false, fidelity: 'exact' });
     });
 
+    it('codecogs prefers the URL query over a disagreeing alt; non-TeX alt alone gives no root', () => {
+        expect(extractHit(matches('<img src="https://latex.codecogs.com/png.latex?x%5E2" alt="y^3">')[0])!.latex).toBe('x^2');
+        expect(matches('<img src="https://latex.codecogs.com/png.latex" alt="Equation">')).toHaveLength(0);
+        expect(extractHit(matches('<img src="https://latex.codecogs.com/png.latex" alt="a_1">')[0])!.latex).toBe('a_1');
+    });
+
     it('codecogs without alt → decoded query, options stripped', () => {
         const ms = matches('<img src="https://latex.codecogs.com/gif.latex?\\dpi{120}\\bg_white%20\\frac{a}{b}%20+%20c">');
         expect(extractHit(ms[0])!.latex).toBe('\\frac{a}{b} + c');
@@ -133,6 +162,7 @@ describe('codecogs and quicklatex (synthetic markup)', () => {
         expect(extractHit(ok[0])!.latex).toBe('\\int_0^1 x\\,dx');
         expect(matches('<img src="https://quicklatex.com/cache3/ab/ql_0123456789abcdef_l3.png">')).toHaveLength(0);
         expect(matches('<img src="https://quicklatex.com/cache3/ab/ql_0123456789abcdef_l3.png" alt="">')).toHaveLength(0);
+        expect(matches('<img src="https://quicklatex.com/cache3/ab/ql_0123456789abcdef_l3.png" alt="formula">')).toHaveLength(0);
     });
 });
 
@@ -166,6 +196,13 @@ describe('copy pipeline', () => {
         expect(out.html).toContain('<math');
         expect(out.html).not.toContain('latex.php');
         expect(out.html).not.toContain('<img');
+    });
+
+    it('an image wrapped in a link still converts', async () => {
+        const out = await copyWith('math_paste_LaTex', '<p>see <a href="/x"><img src="https://s0.wp.com/latex.php?latex=%7Bu%7D" alt="{u}" class="latex"></a> here</p>');
+        expect(out.prevented).toBe(true);
+        expect(out.plain).toContain('u');
+        expect(out.plain).not.toContain('latex.php');
     });
 
     it('MathWorld images are not converted: no math, native copy stands', async () => {

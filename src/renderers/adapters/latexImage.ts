@@ -1,10 +1,27 @@
 import type { MathHit, RendererAdapter } from '../types';
 
-const SERVICE_SRC = /(wp\.com\/latex\.php|latex\.codecogs\.com|quicklatex\.com)/;
-const WP_SRC = /wp\.com\/latex\.php/;
-const CODECOGS_SRC = /latex\.codecogs\.com/;
+// Class tokens real LaTeX-image plugins emit (WordPress.com / Jetpack / WP-LaTeX use `latex`).
+const LATEX_CLASSES = new Set(['latex', 'wp-latex']);
+// A bare alt is only trusted as LaTeX when it looks like TeX, so logos and captions ("LaTeX", "Equation") never match.
+const TEX_LOOKING = /[\\^_{$]/;
 // Codecogs render options that sit in the query ahead of the LaTeX; they are not part of the source.
 const CODECOGS_OPTIONS = /\\(?:dpi|bg|fg)(?:\{[^}]*\}|_\w+)|\\inline(?![A-Za-z])/g;
+
+type Service = 'wp' | 'codecogs' | 'quicklatex' | null;
+
+function serviceOf(src: string): Service {
+    let url: URL;
+    try {
+        url = new URL(src);
+    } catch {
+        return null; // relative or malformed: no known host
+    }
+    const host = url.hostname.toLowerCase();
+    if (url.pathname === '/latex.php' && (host === 'wp.com' || host.endsWith('.wp.com') || host === 'wordpress.com' || host.endsWith('.wordpress.com'))) return 'wp';
+    if (host === 'latex.codecogs.com') return 'codecogs';
+    if (host === 'quicklatex.com' || host.endsWith('.quicklatex.com')) return 'quicklatex';
+    return null;
+}
 
 function queryOf(src: string): string {
     const i = src.indexOf('?');
@@ -29,11 +46,18 @@ function fromCodecogsSrc(src: string): string {
 function sourceOf(img: Element): string {
     const src = img.getAttribute('src') ?? '';
     const alt = img.getAttribute('alt')?.trim() ?? '';
-    // The wp.com server rendered what is in the URL, so it wins over a (possibly edited) alt.
-    if (WP_SRC.test(src)) return fromWordPressSrc(src) || alt;
-    if (SERVICE_SRC.test(src)) return alt || (CODECOGS_SRC.test(src) ? fromCodecogsSrc(src) : '');
-    // Any other host: only images that call themselves LaTeX, with the source in alt.
-    return /latex/i.test(img.getAttribute('class') ?? '') ? alt : '';
+    const texAlt = TEX_LOOKING.test(alt) ? alt : '';
+    switch (serviceOf(src)) {
+        // The server rendered what is in the URL, so it wins over a (possibly edited) alt.
+        case 'wp': return fromWordPressSrc(src) || alt;
+        case 'codecogs': return fromCodecogsSrc(src) || texAlt;
+        case 'quicklatex': return texAlt; // opaque hash URL: alt is the only source
+        default: {
+            // Any other host: only images with a LaTeX class token and TeX-looking alt.
+            const classes = (img.getAttribute('class') ?? '').toLowerCase().split(/\s+/);
+            return classes.some(c => LATEX_CLASSES.has(c)) ? texAlt : '';
+        }
+    }
 }
 
 function rootOf(el: Element): Element | null {
