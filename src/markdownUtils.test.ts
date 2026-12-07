@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { htmlToMarkdown } from './markdownUtils';
+import { findRoots, extractHit } from './renderers/resolve';
+import type { MathHit } from './renderers/types';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -11,6 +13,29 @@ function parse(html: string): HTMLElement {
 
 function md(html: string): string {
     return htmlToMarkdown(parse(html)).trim().replace(/\n{3,}/g, '\n\n');
+}
+
+/**
+ * Resolver-backed hitFor for `node` (the way copy.ts builds it): a detached
+ * node is parented first so a root that IS the node is discovered too.
+ */
+function hitForAround(node: Node): (el: Element) => MathHit | undefined {
+    const scope = node.parentNode ?? document.createElement('div').appendChild(node).parentNode!;
+    const hits = new Map<Element, MathHit>();
+    for (const m of findRoots(scope)) {
+        const hit = extractHit(m);
+        if (hit) hits.set(m.root, hit);
+    }
+    return el => hits.get(el);
+}
+
+/** htmlToMarkdown with resolver-recognised math. */
+function mdMath(node: Node): string {
+    return htmlToMarkdown(node, hitForAround(node));
+}
+
+function fakeHit(root: Element, latex: string, isBlock: boolean): MathHit {
+    return { root, companions: [], latex, isBlock, fidelity: 'exact', adapter: 'test', notes: [] };
 }
 
 function makeKatexDisplay(latex: string): HTMLElement {
@@ -187,31 +212,31 @@ describe('KaTeX inline math', () => {
 
     it('converts to $…$', () => {
         const el = makeKatexInline('x^2');
-        expect(htmlToMarkdown(el)).toBe('$x^2$');
+        expect(mdMath(el)).toBe('$x^2$');
     });
 
     it('empty annotation produces empty string', () => {
         const el = makeKatexInline('');
-        expect(htmlToMarkdown(el)).toBe('');
+        expect(mdMath(el)).toBe('');
     });
 
     it('trims whitespace in annotation', () => {
         const el = makeKatexInline('  E=mc^2  ');
-        expect(htmlToMarkdown(el)).toBe('$E=mc^2$');
+        expect(mdMath(el)).toBe('$E=mc^2$');
     });
 });
 
 describe('KaTeX block math', () => {
     it('converts to $$…$$', () => {
         const el = makeKatexDisplay('\\frac{a}{b}');
-        expect(htmlToMarkdown(el).trim()).toBe('$$\\frac{a}{b}$$');
+        expect(mdMath(el).trim()).toBe('$$\\frac{a}{b}$$');
     });
 
     it('.katex-display takes priority over nested .katex', () => {
         // The display element contains a .katex child — should not produce
         // double output.
         const el = makeKatexDisplay('x+y');
-        const result = htmlToMarkdown(el);
+        const result = mdMath(el);
         expect((result.match(/\$\$/g) ?? []).length).toBe(2); // exactly one $$…$$ pair
         expect(result.trim()).toBe('$$x+y$$');
     });
@@ -230,7 +255,7 @@ describe('KaTeX block math', () => {
         math.appendChild(ann);
         katex.appendChild(math);
 
-        expect(htmlToMarkdown(katex).trim()).toBe('$$x=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}$$');
+        expect(mdMath(katex).trim()).toBe('$$x=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}$$');
     });
 });
 
@@ -241,7 +266,7 @@ describe('MathJax container', () => {
         ann.setAttribute('encoding', 'application/x-tex');
         ann.textContent = 'E=mc^2';
         el.appendChild(ann);
-        expect(htmlToMarkdown(el)).toBe('$E=mc^2$');
+        expect(mdMath(el)).toBe('$E=mc^2$');
     });
 
     it('display mjx-container → $$…$$', () => {
@@ -251,7 +276,7 @@ describe('MathJax container', () => {
         ann.setAttribute('encoding', 'application/x-tex');
         ann.textContent = 'E=mc^2';
         el.appendChild(ann);
-        expect(htmlToMarkdown(el).trim()).toBe('$$E=mc^2$$');
+        expect(mdMath(el).trim()).toBe('$$E=mc^2$$');
     });
 });
 
@@ -265,7 +290,7 @@ describe('mixed content', () => {
         p.appendChild(makeKatexInline('x^2'));
         p.appendChild(document.createTextNode(' is quadratic.'));
         div.appendChild(p);
-        const result = htmlToMarkdown(div).trim();
+        const result = mdMath(div).trim();
         expect(result).toBe('The equation $x^2$ is quadratic.');
     });
 
@@ -275,11 +300,50 @@ describe('mixed content', () => {
         p.textContent = 'Integrate:';
         div.appendChild(p);
         div.appendChild(makeKatexDisplay('\\int_0^1 x\\,dx'));
-        const result = htmlToMarkdown(div).trim().replace(/\n{3,}/g, '\n\n');
+        const result = mdMath(div).trim().replace(/\n{3,}/g, '\n\n');
         expect(result).toBe('Integrate:\n\n$$\\int_0^1 x\\,dx$$');
     });
 
     it('bold text inside a paragraph', () =>
         expect(md('<p>This is <strong>important</strong>.</p>'))
             .toBe('This is **important**.'));
+});
+
+// ─── hitFor contract ──────────────────────────────────────────────────────────
+
+describe('hitFor', () => {
+    const tidy = (s: string) => s.trim().replace(/\n{3,}/g, '\n\n');
+
+    it('math roots are recognised only via hitFor — no class-name sniffing, annotation never leaks', () => {
+        const el = makeKatexInline('x^2');
+        expect(htmlToMarkdown(el)).toBe('');
+        const display = makeKatexDisplay('x^2');
+        expect(htmlToMarkdown(display)).toBe('');
+    });
+
+    it('formats the hit latex/isBlock instead of the element contents', () => {
+        const div = parse('<p>a <span id="m">VISIBLE</span> b</p><div id="d">SHOWN</div>');
+        const m = div.querySelector('#m')!;
+        const d = div.querySelector('#d')!;
+        const hits = new Map([[m, fakeHit(m, 'x', false)], [d, fakeHit(d, 'y', true)]]);
+        expect(tidy(htmlToMarkdown(div, el => hits.get(el)))).toBe('a $x$ b\n\n$$y$$');
+    });
+
+    it('an element without a hit is walked as ordinary HTML; stray annotations are suppressed', () => {
+        const div = parse('<p>see <math><mi>q</mi><annotation encoding="application/x-tex">q</annotation></math> here</p>');
+        expect(htmlToMarkdown(div, () => undefined).trim()).toBe('see q here');
+    });
+
+    it('is threaded through list items and table cells', () => {
+        const div = parse('<ul><li>item <span class="m">L</span></li></ul><table><tr><th>h</th></tr><tr><td><span class="m">T</span></td></tr></table>');
+        const [l, t] = Array.from(div.querySelectorAll('.m'));
+        const hits = new Map([[l, fakeHit(l, 'a', false)], [t, fakeHit(t, 'b', false)]]);
+        expect(tidy(htmlToMarkdown(div, el => hits.get(el)))).toBe('- item $a$\n| h |\n| --- |\n| $b$ |');
+    });
+
+    it('is threaded through nested inline formatting', () => {
+        const div = parse('<p><strong>bold <span class="m">M</span></strong></p>');
+        const m = div.querySelector('.m')!;
+        expect(htmlToMarkdown(div, el => el === m ? fakeHit(m, 'z', false) : undefined).trim()).toBe('**bold $z$**');
+    });
 });

@@ -1,7 +1,8 @@
-import { processFromLiveDOM, MATH_CONTAINER_SELECTOR, dedupeNestedContainers, computeIsBlock } from './domUtils';
+import { processFromLiveDOM, liveHitsFor } from './domUtils';
 import { htmlToMarkdown } from './markdownUtils';
 import { latexToMathML } from './latexToMathML';
-import { katexHtmlToLatex } from './katexHtmlToLatex';
+import { findRoots, intersectingRoots, extractHit, pairClonedRoots } from './renderers/resolve';
+import type { MathHit } from './renderers/types';
 import { getStoredFormat, getStoredFunctionalityEnabled, getStoredGeneration, onFormatChange, onFunctionalityEnabledChange } from './state';
 
 // Use window to persist state across repeated content-script injections.
@@ -254,10 +255,23 @@ function latexToAsciiMath(latex: string): string {
     return s;
 }
 
+// ─── Shared equation helpers ────────────────────────────────────────────────
+
+/** Replaces `hit.root` with `replacement` and removes its companion nodes. */
+function replaceHit(hit: MathHit, replacement: Node) {
+    hit.root.parentNode?.replaceChild(replacement, hit.root);
+    removeCompanions(hit);
+}
+
+function removeCompanions(hit: MathHit) {
+    for (const c of hit.companions) c.parentNode?.removeChild(c);
+}
+
 // ─── Markdown pipeline ──────────────────────────────────────────────────────
 
 function setUpMarkdownPaste(event: ClipboardEvent) {
-    // Snapshot selection synchronously — see patchMissingAnnotations below.
+    // Snapshot selection synchronously — the live ranges are needed again to
+    // pair cloned equations with their live-page counterparts.
     const sel = window.getSelection();
     const selRanges = sel
         ? Array.from({ length: sel.rangeCount }, (_, i) => sel.getRangeAt(i).cloneRange())
@@ -270,17 +284,16 @@ function setUpMarkdownPaste(event: ClipboardEvent) {
     for (const range of selRanges) container.appendChild(range.cloneContents());
 
     // A tight (or even a full-looking) selection of rendered math commonly
-    // clones NO math container at all — its class-bearing wrapper never
-    // gets included, only the raw visible glyph text (see the comment in
-    // setUpMathPaste on why). patchMissingAnnotations can only patch a
-    // container that's actually present in the clone, so when there isn't
-    // one, fall back to pure live-DOM equation extraction — surrounding
-    // non-math text isn't preserved in this path, same tradeoff the other
-    // formats already accept in their own live-DOM fallback.
-    const hasClonedMathContainer = container.querySelector(MATH_CONTAINER_SELECTOR) !== null;
-    if (!hasClonedMathContainer && selRanges.length > 0) {
+    // clones NO equation root at all — its wrapper never gets included, only
+    // the raw visible glyph text (see the comment in setUpMathPaste on why).
+    // Pairing can only fill in a root that's actually present in the clone,
+    // so when there isn't one, fall back to pure live-DOM equation
+    // extraction — surrounding non-math text isn't preserved in this path,
+    // same tradeoff the other formats already accept in their own live-DOM
+    // fallback.
+    if (findRoots(container).length === 0 && selRanges.length > 0) {
         const mdFormat = (latex: string, isBlock: boolean) => isBlock ? `\n\n$$${latex}$$\n\n` : `$${latex}$`;
-        const liveResult = processFromLiveDOM(selRanges, mdFormat, katexHtmlToLatex);
+        const liveResult = processFromLiveDOM(selRanges, mdFormat);
         if (liveResult !== null) {
             setClipboardText(event, liveResult.trim().replace(/\n{3,}/g, '\n\n'));
             return;
@@ -289,74 +302,51 @@ function setUpMarkdownPaste(event: ClipboardEvent) {
 
     if (!container.innerHTML) return;
 
-    patchMissingAnnotations(container, selRanges);
-    const markdown = htmlToMarkdown(container).trim().replace(/\n{3,}/g, '\n\n');
-    setClipboardText(event, markdown);
+    setClipboardText(event, markdownFromClone(container, selRanges));
 }
 
 /**
- * Browsers frequently omit a KaTeX annotation's content from the
- * clipboard's serialized HTML — it's position:absolute; clip:rect(...)
- * hidden, screen-reader-only — even though the surrounding math container
- * survives, which otherwise makes htmlToMarkdown silently drop the math
- * entirely (same root cause as the one setUpWordPaste's live-DOM fallback
- * works around). Patches any math container with a missing/empty
- * annotation using the LaTeX from the corresponding LIVE page element,
- * paired positionally — both lists reflect the same underlying selection,
- * so document order lines them up.
+ * Markdown for a cloned selection. A clone frequently loses an equation's
+ * source (see the KaTeX adapter), so each cloned root is paired positionally
+ * with the live-page hit for the same equation (pairClonedRoots). Roots that
+ * yield nothing contribute nothing; companions of converted roots are dropped
+ * so they aren't emitted as text. Mutates `container` (a private clone).
  */
-export function patchMissingAnnotations(clonedBody: HTMLElement, ranges: Range[]) {
-    if (ranges.length === 0) return;
+export function markdownFromClone(container: HTMLElement, ranges: Range[]): string {
+    // Unfiltered (nulls kept) — pairClonedRoots pairs by index.
+    const liveHits = ranges.length > 0 ? intersectingRoots(ranges).map(extractHit) : [];
+    const paired = pairClonedRoots(container, liveHits);
 
-    const clonedContainers = dedupeNestedContainers(
-        Array.from(clonedBody.querySelectorAll(MATH_CONTAINER_SELECTOR))
-    );
-
-    const liveContainers = dedupeNestedContainers(
-        Array.from(document.querySelectorAll(MATH_CONTAINER_SELECTOR)).filter(el => ranges.some(r => {
-            try { return r.intersectsNode(el); } catch { return false; }
-        }))
-    );
-
-    const count = Math.min(clonedContainers.length, liveContainers.length);
-    for (let i = 0; i < count; i++) {
-        const clonedEl = clonedContainers[i];
-        const ann = clonedEl.querySelector('annotation[encoding="application/x-tex"]');
-        if (ann?.textContent?.trim()) continue; // already present — nothing to patch
-
-        const liveAnn = liveContainers[i].querySelector('annotation[encoding="application/x-tex"]');
-        const latex = liveAnn?.textContent?.trim() || katexHtmlToLatex(liveContainers[i]).trim();
-        if (!latex) continue;
-
-        if (ann) {
-            ann.textContent = latex;
+    for (const m of findRoots(container)) {
+        const hit = paired.get(m.root);
+        if (hit) {
+            removeCompanions(hit);
         } else {
-            const newAnn = clonedEl.ownerDocument.createElement('annotation');
-            newAnn.setAttribute('encoding', 'application/x-tex');
-            newAnn.textContent = latex;
-            clonedEl.appendChild(newAnn);
+            m.root.parentNode?.removeChild(m.root);
+            for (const c of m.companions) c.parentNode?.removeChild(c);
         }
     }
+
+    return htmlToMarkdown(container, el => paired.get(el)).trim().replace(/\n{3,}/g, '\n\n');
 }
 
 // ─── Word pipeline ──────────────────────────────────────────────────────────
 // Unlike every other format, Word needs real MathML *elements* embedded in
 // the HTML clipboard payload — not an escaped text string — since Word's
 // paste handler recognizes embedded MathML and converts it into a native,
-// editable equation object automatically. KaTeX already renders a full
-// semantic MathML tree alongside its visual HTML (for accessibility), right
-// next to the LaTeX annotation — reusing that directly is more reliable
-// than re-deriving math structure from the LaTeX source ourselves, so it's
-// the primary path; latexToMathML.ts is only the fallback for plain-text
-// sources with no pre-rendered tree to reuse (e.g. Copilot).
+// editable equation object automatically. When a renderer ships its own
+// semantic MathML tree (an adapter's `hit.mathml`), reusing that directly is
+// more reliable than re-deriving math structure from the LaTeX source
+// ourselves, so it's the primary path; latexToMathML.ts is the fallback for
+// equations with no trustworthy tree and for plain-text sources (e.g.
+// Copilot).
 //
 // Strategy 1.5 (live DOM) turns out to matter *far* more here than for the
-// other formats: browsers frequently drop a KaTeX annotation's content from
-// the clipboard's serialized HTML — it's position:absolute; clip:rect(...)
-// hidden, screen-reader-only — even though sibling MathML tags survive.
-// Reading straight from the live DOM sidesteps that entirely, so it isn't
-// an edge-case fallback here; verified live that it's the path that
-// actually fires for real KaTeX output.
+// other formats: browsers frequently drop an equation's hidden source from
+// the clone of the selection even though the surrounding markup survives.
+// Reading straight from the live DOM sidesteps that entirely, so it isn't an
+// edge-case fallback here; verified live that it's the path that actually
+// fires for real KaTeX output.
 
 function setUpWordPaste(event: ClipboardEvent) {
     // Snapshot selection synchronously — before any DOM changes.
@@ -372,7 +362,7 @@ function setUpWordPaste(event: ClipboardEvent) {
     for (const range of selRanges) container.appendChild(range.cloneContents());
     const htmlText = container.innerHTML;
 
-    // ── Strategy 1: HTML clipboard with rendered math (KaTeX, MathJax, MathML) ──
+    // ── Strategy 1: cloned HTML with rendered math ──
     if (htmlText) {
         const { html, text, replaced } = processHTMLForWord(container);
         if (replaced > 0) {
@@ -380,7 +370,7 @@ function setUpWordPaste(event: ClipboardEvent) {
             return;
         }
 
-        // ── Strategy 1.5: HTML present but no annotations — fall back to live DOM ──
+        // ── Strategy 1.5: HTML present but no usable math in it — fall back to live DOM ──
         if (selRanges.length > 0) {
             const liveResult = processFromLiveDOMForWord(selRanges);
             if (liveResult) {
@@ -401,101 +391,37 @@ function setUpWordPaste(event: ClipboardEvent) {
 }
 
 /**
- * Word's counterpart to domUtils.ts's processFromLiveDOM: queries the live
- * page DOM (not the clipboard's serialized HTML) for KaTeX/MathJax
- * containers intersecting the given selection ranges, and builds an HTML
- * fragment of their MathML content back to back. Like the plain-text
- * fallback the other formats use in this same situation, surrounding
- * non-math text isn't preserved here — only the equations are recovered.
+ * Word's counterpart to domUtils.ts's processFromLiveDOM: resolves the live
+ * page's equations intersecting the given selection ranges and builds an
+ * HTML fragment of their MathML back to back. Like the plain-text fallback
+ * the other formats use in this same situation, surrounding non-math text
+ * isn't preserved here — only the equations are recovered.
  */
 export function processFromLiveDOMForWord(ranges: Range[]): { html: string; text: string } | null {
-    if (ranges.length === 0) return null;
-
-    const candidates = Array.from(document.querySelectorAll(MATH_CONTAINER_SELECTOR));
-
-    const matched: Element[] = [];
-    for (const el of candidates) {
-        for (const range of ranges) {
-            try {
-                if (range.intersectsNode(el)) {
-                    matched.push(el);
-                    break;
-                }
-            } catch {
-                // cross-origin frame or detached node — skip silently
-            }
-        }
-    }
+    const hits = liveHitsFor(ranges);
+    if (hits.length === 0) return null;
 
     const container = document.createElement("div");
-    let found = false;
-
-    for (const el of dedupeNestedContainers(matched)) {
-        const annotation = el.querySelector('annotation[encoding="application/x-tex"]');
-        const latex = (annotation?.textContent ?? '').trim();
-        const isBlock = computeIsBlock(el);
-
-        if (annotation && latex) {
-            if (found) container.appendChild(document.createTextNode(' '));
-            container.appendChild(buildMathMLElement(annotation, latex, isBlock));
-            found = true;
-            continue;
-        }
-
-        // No annotation anywhere (KaTeX rendered HTML-only — see
-        // katexHtmlToLatex.ts) — reconstruct approximate LaTeX from the
-        // visual HTML structure instead of skipping this equation entirely.
-        const reconstructed = katexHtmlToLatex(el).trim();
-        if (!reconstructed) continue;
-        if (found) container.appendChild(document.createTextNode(' '));
-        container.appendChild(synthesizeMathMLElement(reconstructed, isBlock));
-        found = true;
-    }
-
-    if (!found) return null;
+    hits.forEach((hit, i) => {
+        if (i > 0) container.appendChild(document.createTextNode(' '));
+        container.appendChild(buildMathMLElement(hit));
+    });
     return { html: container.innerHTML, text: container.textContent ?? '' };
 }
 
 /**
- * Every `.katex-display`/`.katex`/`mjx-container` in `root` that isn't
- * nested inside another one already in the list — the outermost math
- * container for each equation, deduplicated.
- */
-function findTopLevelMathContainers(root: Element): Element[] {
-    return dedupeNestedContainers(Array.from(root.querySelectorAll(MATH_CONTAINER_SELECTOR)));
-}
-
-/**
- * Gets a math container's LaTeX (from its annotation if present, else
- * reconstructed from the visual HTML — see katexHtmlToLatex.ts for why
- * that fallback exists at all) and whether it's block/display math. Null
- * if there's nothing usable either way.
- */
-function extractMathContent(container: Element): { latex: string; isBlock: boolean } | null {
-    const annotation = container.querySelector('annotation[encoding="application/x-tex"]');
-    const latex = annotation?.textContent?.trim() || katexHtmlToLatex(container).trim();
-    if (!latex) return null;
-    return { latex, isBlock: computeIsBlock(container) };
-}
-
-/**
  * Like processHTML, but splices in a real <math> MathML element in place of
- * each math container instead of a formatted text string — see the section
+ * each equation instead of a formatted text string — see the section
  * comment above for why that distinction matters for Word specifically.
  */
 export function processHTMLForWord(htmlBody: HTMLElement): { html: string; text: string; replaced: number } {
     const clone = htmlBody.cloneNode(true) as HTMLElement;
     let replaced = 0;
 
-    for (const container of findTopLevelMathContainers(clone)) {
-        const extracted = extractMathContent(container);
-        if (!extracted) continue;
-
-        const annotation = container.querySelector('annotation[encoding="application/x-tex"]');
-        const mathEl = annotation?.textContent?.trim()
-            ? buildMathMLElement(annotation, extracted.latex, extracted.isBlock)
-            : synthesizeMathMLElement(extracted.latex, extracted.isBlock);
-        container.parentNode?.replaceChild(mathEl, container);
+    for (const m of findRoots(clone)) {
+        const hit = extractHit(m);
+        if (!hit) continue;
+        replaceHit(hit, buildMathMLElement(hit));
         replaced++;
     }
 
@@ -503,37 +429,25 @@ export function processHTMLForWord(htmlBody: HTMLElement): { html: string; text:
 }
 
 /**
- * Prefers KaTeX/MathJax's own pre-rendered MathML (the annotation's
- * ancestor <math> element) — it's the renderer's own, presumably-correct
- * conversion. Falls back to synthesizing one from the LaTeX source via
- * latexToMathML when no such tree is present.
+ * Prefers the renderer's own pre-rendered MathML tree (`hit.mathml`) — it's
+ * the renderer's own, presumably-correct conversion. Falls back to
+ * synthesizing one from the LaTeX source via latexToMathML when the adapter
+ * supplied no such tree.
  */
-function buildMathMLElement(annotation: Element, latex: string, isBlock: boolean): Element {
-    const existing = findMathMLAncestor(annotation);
-    if (existing) {
-        const el = existing.cloneNode(true) as Element;
+function buildMathMLElement(hit: MathHit): Element {
+    if (hit.mathml) {
+        const el = hit.mathml.cloneNode(true) as Element;
         el.setAttribute("xmlns", "http://www.w3.org/1998/Math/MathML");
-        if (isBlock) el.setAttribute("display", "block");
+        if (hit.isBlock) el.setAttribute("display", "block");
         return el;
     }
-
-    return synthesizeMathMLElement(latex, isBlock);
+    return synthesizeMathMLElement(hit.latex, hit.isBlock);
 }
 
 /** Builds a fresh <math> element from a LaTeX string — no pre-rendered tree to reuse. */
 function synthesizeMathMLElement(latex: string, isBlock: boolean): Element {
     const parsed = new DOMParser().parseFromString(latexToMathML(latex, isBlock), "application/xml");
     return document.importNode(parsed.documentElement, true);
-}
-
-/** Walks up from a LaTeX annotation to the nearest ancestor <math> element, if any. */
-function findMathMLAncestor(start: Element): Element | null {
-    let el: Element | null = start.parentElement;
-    while (el) {
-        if (el.tagName.toLowerCase() === "math") return el;
-        el = el.parentElement;
-    }
-    return null;
 }
 
 /**
@@ -605,7 +519,7 @@ function setUpMathPaste(event: ClipboardEvent, imgId: string | null) {
     const htmlText = container.innerHTML;
     const plainText = sel?.toString() ?? "";
 
-    // ── Strategy 1: HTML clipboard with rendered math (KaTeX, MathJax, MathML) ──
+    // ── Strategy 1: cloned HTML with rendered math ──
     if (htmlText) {
         const { html, text, replaced } = processHTML(container, formatFn);
         if (replaced > 0) {
@@ -613,12 +527,11 @@ function setUpMathPaste(event: ClipboardEvent, imgId: string | null) {
             return;
         }
 
-        // ── Strategy 1.5: HTML present but no annotations — fall back to live DOM,
-        // and if even the live DOM has no annotation at all (KaTeX rendered
-        // HTML-only, no MathML companion — see katexHtmlToLatex.ts), reconstruct
-        // approximate LaTeX from the visual HTML structure as a last resort. ──
+        // ── Strategy 1.5: HTML present but no usable math in it — fall back to
+        // the live DOM (each adapter applies its own extraction ladder there,
+        // including any approximate reconstruction from the rendered layout). ──
         if (selRanges.length > 0) {
-            const liveResult = processFromLiveDOM(selRanges, formatFn, katexHtmlToLatex);
+            const liveResult = processFromLiveDOM(selRanges, formatFn);
             if (liveResult !== null) {
                 setClipboardText(event, liveResult);
                 return;
@@ -636,11 +549,10 @@ function setUpMathPaste(event: ClipboardEvent, imgId: string | null) {
 }
 
 /**
- * Clones the HTML body, finds every rendered math element via its
- * `<annotation encoding="application/x-tex">` tag (present in KaTeX,
- * MathJax v3, and native MathML), replaces the outermost math container
- * in-place with formatted LaTeX text, and returns the result together with
- * a count of replacements made. All surrounding formatting is preserved.
+ * Clones the HTML body, resolves every equation root in it through the
+ * renderer registry, replaces each root in-place with its formatted LaTeX
+ * text, and returns the result together with a count of replacements made.
+ * All surrounding formatting is preserved.
  */
 export function processHTML(
     htmlBody: HTMLElement,
@@ -649,14 +561,10 @@ export function processHTML(
     const clone = htmlBody.cloneNode(true) as HTMLElement;
     let replaced = 0;
 
-    for (const container of findTopLevelMathContainers(clone)) {
-        const extracted = extractMathContent(container);
-        if (!extracted) continue;
-
-        container.parentNode?.replaceChild(
-            document.createTextNode(formatFn(extracted.latex, extracted.isBlock)),
-            container
-        );
+    for (const m of findRoots(clone)) {
+        const hit = extractHit(m);
+        if (!hit) continue;
+        replaceHit(hit, document.createTextNode(formatFn(hit.latex, hit.isBlock)));
         replaced++;
     }
 

@@ -1,12 +1,21 @@
+import type { MathHit } from './renderers/types';
+
+/** Looks up the equation hit whose root is `el`, if any. */
+export type HitLookup = (el: Element) => MathHit | undefined;
+
 /**
- * Converts an HTML node tree to Markdown, with special handling for KaTeX /
- * MathJax math elements (converted to $…$ / $$…$$).
+ * Converts an HTML node tree to Markdown. Equations are recognised only via
+ * `hitFor` (no renderer class names here): an element with a hit becomes
+ * `$…$` / `$$…$$` and its subtree is not walked. A root with no hit isn't
+ * recognised as math at all, so callers should drop unconvertible roots
+ * beforehand if the math should contribute nothing. MathML `<annotation>`
+ * source text is always suppressed.
  *
- * Top-level entry point: htmlToMarkdown(document.body)
+ * Top-level entry point: htmlToMarkdown(document.body, hitFor)
  * Returned string may have leading/trailing whitespace — callers should .trim()
  * and collapse runs of 3+ newlines to 2.
  */
-export function htmlToMarkdown(node: Node): string {
+export function htmlToMarkdown(node: Node, hitFor?: HitLookup): string {
     if (node.nodeType === Node.TEXT_NODE) {
         return node.textContent ?? '';
     }
@@ -17,32 +26,14 @@ export function htmlToMarkdown(node: Node): string {
 
     if (tag === 'style' || tag === 'script' || tag === 'head') return '';
 
-    // ── Math elements — intercept before recursing into children ──────────────
-    // KaTeX block: .katex-display wraps .katex, so check display first.
-    if (el.classList.contains('katex-display')) {
-        const ann = el.querySelector('annotation[encoding="application/x-tex"]');
-        const latex = ann?.textContent?.trim() ?? '';
-        return latex ? `\n\n$$${latex}$$\n\n` : '';
-    }
-    if (el.classList.contains('katex')) {
-        const ann = el.querySelector('annotation[encoding="application/x-tex"]');
-        const latex = ann?.textContent?.trim() ?? '';
-        if (!latex) return '';
-        // Some renderers (e.g. ChatGPT) skip the .katex-display wrapper and
-        // put <math display="block"> directly inside .katex instead.
-        const isBlock = el.querySelector('math[display="block"]') !== null;
-        return isBlock ? `\n\n$$${latex}$$\n\n` : `$${latex}$`;
-    }
-    if (tag === 'mjx-container') {
-        const ann = el.querySelector('annotation[encoding="application/x-tex"]');
-        const latex = ann?.textContent?.trim() ?? '';
-        if (latex) return el.hasAttribute('display') ? `\n\n$$${latex}$$\n\n` : `$${latex}$`;
-        return '';
-    }
-    // Suppress raw annotation text (already captured by the math handlers above)
+    // ── Math — intercept before recursing into children ──────────────────────
+    const hit = hitFor?.(el);
+    if (hit) return hit.isBlock ? `\n\n$$${hit.latex}$$\n\n` : `$${hit.latex}$`;
+    // Never leak raw MathML source annotations as text.
     if (tag === 'annotation') return '';
 
-    const children = () => Array.from(el.childNodes).map(htmlToMarkdown).join('');
+    const walk = (n: Node) => htmlToMarkdown(n, hitFor);
+    const children = () => Array.from(el.childNodes).map(walk).join('');
 
     switch (tag) {
         case 'h1': return `\n# ${children().trim()}\n\n`;
@@ -79,14 +70,14 @@ export function htmlToMarkdown(node: Node): string {
             return `[${text}](${href})`;
         }
 
-        case 'ul': return convertList(el, false) + '\n';
-        case 'ol': return convertList(el, true) + '\n';
+        case 'ul': return convertList(el, false, walk) + '\n';
+        case 'ol': return convertList(el, true, walk) + '\n';
         case 'li': return children(); // handled by ul/ol
 
         case 'blockquote':
             return children().trim().split('\n').map(l => `> ${l}`).join('\n') + '\n\n';
 
-        case 'table': return convertMarkdownTable(el) + '\n\n';
+        case 'table': return convertMarkdownTable(el, walk) + '\n\n';
         // thead/tbody/tr/th/td are walked by convertMarkdownTable directly
         case 'thead': case 'tbody': case 'tfoot':
         case 'tr': case 'th': case 'td': return children();
@@ -95,23 +86,23 @@ export function htmlToMarkdown(node: Node): string {
     }
 }
 
-function convertList(el: Element, ordered: boolean): string {
+function convertList(el: Element, ordered: boolean, walk: (n: Node) => string): string {
     const items = Array.from(el.children).filter(
         c => c.tagName.toLowerCase() === 'li'
     );
     return items.map((li, i) => {
         const prefix = ordered ? `${i + 1}. ` : '- ';
-        const content = Array.from(li.childNodes).map(htmlToMarkdown).join('').trim();
+        const content = Array.from(li.childNodes).map(walk).join('').trim();
         return prefix + content.replace(/\n(?=[^\n])/g, '\n  ');
     }).join('\n');
 }
 
-function convertMarkdownTable(table: Element): string {
+function convertMarkdownTable(table: Element, walk: (n: Node) => string): string {
     const rows = Array.from(table.querySelectorAll('tr'));
     if (!rows.length) return '';
 
     const cellText = (cell: Element) =>
-        Array.from(cell.childNodes).map(htmlToMarkdown).join('').trim().replace(/\|/g, '\\|');
+        Array.from(cell.childNodes).map(walk).join('').trim().replace(/\|/g, '\\|');
 
     const toRow = (tr: Element) =>
         '| ' + Array.from(tr.querySelectorAll('th, td')).map(cellText).join(' | ') + ' |';

@@ -223,7 +223,7 @@ describe('intersectingRoots', () => {
         expect(intersectingRoots([throwing])).toEqual([]);
     });
 
-    it('matches processFromLiveDOM for the same selection', () => {
+    it('matches pre-refactor processFromLiveDOM output for the same selection', () => {
         const a = makeKatexInline('a^2');
         const b = makeKatexDisplay('b');
         const c = makeChatGptStyleBlock('c');
@@ -231,13 +231,16 @@ describe('intersectingRoots', () => {
         document.body.append(a, b, c, html);
         const fmt = (latex: string, isBlock: boolean) => isBlock ? `$$${latex}$$` : `$${latex}$`;
         const ranges = [rangeOver(document.body)];
-        const expected = processFromLiveDOM(ranges, fmt, katexHtmlToLatex);
+        // Literal captured from the pre-refactor processFromLiveDOM (which had
+        // its own selector/annotation logic) for this exact selection.
+        const expected = '$a^2$\n$$b$$\n$$c$$\n$$\\frac{d}{dx}$$';
         const actual = intersectingRoots(ranges)
             .map(extractHit)
             .filter((h): h is MathHit => h !== null)
             .map(h => fmt(h.latex, h.isBlock))
             .join('\n');
         expect(actual).toBe(expected);
+        expect(processFromLiveDOM(ranges, fmt)).toBe(expected);
     });
 });
 
@@ -364,5 +367,73 @@ describe('pairClonedRoots', () => {
         const before = clone.innerHTML;
         pairClonedRoots(clone, liveHitsFor(makeKatexDisplay('x')));
         expect(clone.innerHTML).toBe(before);
+    });
+});
+
+// Migrated from copy.test.ts's patchMissingAnnotations suite (same fixtures and
+// assertions): the Markdown path now pairs cloned roots with live hits via
+// pairClonedRoots instead of patching annotations into the clone.
+describe('pairClonedRoots — clipboard clone lost its TeX (ex patchMissingAnnotations)', () => {
+    /** Simulates a cloned selection where the browser stripped the annotation's content. */
+    function makeClonedKatexWithEmptyAnnotation(): HTMLElement {
+        const wrapper = document.createElement('div');
+        wrapper.innerHTML =
+            '<span class="katex-display"><span class="katex"><span class="katex-mathml">' +
+            '<math><semantics><mrow><mi>x</mi></mrow>' +
+            '<annotation encoding="application/x-tex"></annotation>' +
+            '</semantics></math></span></span></span>';
+        return wrapper;
+    }
+
+    function makeKatexDisplayWithMathML(latex: string, markerText: string): HTMLElement {
+        return htmlToElement(
+            '<span class="katex-display"><span class="katex"><span class="katex-mathml">' +
+            `<math><semantics><mrow><mi>${markerText}</mi></mrow>` +
+            `<annotation encoding="application/x-tex">${latex}</annotation></semantics></math></span></span></span>`,
+        );
+    }
+
+    const liveHits = (ranges: Range[]) => intersectingRoots(ranges).map(extractHit);
+
+    it('takes the TeX of the live element intersecting the selection for an empty cloned annotation', () => {
+        document.body.appendChild(makeKatexDisplayWithMathML('x^2 + 1', 'LIVE_MARKER'));
+        const clonedBody = makeClonedKatexWithEmptyAnnotation();
+        const root = clonedBody.firstElementChild!;
+
+        const hit = pairClonedRoots(clonedBody, liveHits([rangeOver(document.body)])).get(root)!;
+        expect(hit.latex).toBe('x^2 + 1');
+        expect(hit.root).toBe(root);
+    });
+
+    it('keeps an already-present cloned annotation', () => {
+        document.body.appendChild(makeKatexDisplayWithMathML('should-not-be-used', 'LIVE'));
+        const wrapper = document.createElement('div');
+        const root = makeKatexDisplayWithMathML('already-here', 'CLONE_MARKER');
+        wrapper.appendChild(root);
+
+        expect(pairClonedRoots(wrapper, liveHits([rangeOver(document.body)])).get(root)!.latex).toBe('already-here');
+    });
+
+    it('borrows nothing when there are no ranges', () => {
+        document.body.appendChild(makeKatexDisplayWithMathML('x^2 + 1', 'LIVE'));
+        const clonedBody = makeClonedKatexWithEmptyAnnotation();
+        const root = clonedBody.firstElementChild!;
+
+        const hit = pairClonedRoots(clonedBody, liveHits([])).get(root);
+        expect(hit?.latex).not.toBe('x^2 + 1');
+        expect(hit?.fidelity).not.toBe('exact');
+    });
+
+    it('pairs multiple math elements positionally', () => {
+        document.body.appendChild(makeKatexDisplayWithMathML('a', 'A'));
+        document.body.appendChild(makeKatexDisplayWithMathML('b', 'B'));
+        const wrapper = document.createElement('div');
+        wrapper.appendChild(makeClonedKatexWithEmptyAnnotation());
+        wrapper.appendChild(makeClonedKatexWithEmptyAnnotation());
+        const [r0, r1] = Array.from(wrapper.querySelectorAll(':scope > div > span'));
+
+        const map = pairClonedRoots(wrapper, liveHits([rangeOver(document.body)]));
+        expect(map.get(r0)!.latex).toBe('a');
+        expect(map.get(r1)!.latex).toBe('b');
     });
 });

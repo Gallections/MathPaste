@@ -256,9 +256,9 @@ function nodeToLatex(el: Element): string {
 
 /**
  * Reconstructs approximate LaTeX from a KaTeX HTML-only render (no
- * annotation anywhere to read back). `root` should be the `.katex` (or
- * `.katex-display`) element, or anything containing a `.katex-html` /
- * `.base` descendant.
+ * annotation anywhere to read back). `root` should be the KaTeX equation
+ * root (inline `.katex` or its display wrapper), or anything containing a
+ * `.katex-html` / `.base` descendant.
  */
 export function katexHtmlToLatex(root: Element): string {
     const katexHtml = root.querySelector('.katex-html') ?? root;

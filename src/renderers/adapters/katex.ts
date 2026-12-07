@@ -1,5 +1,4 @@
 import type { MathHit, RendererAdapter } from '../types';
-import { computeIsBlock } from '../../domUtils';
 import { katexHtmlToLatex } from '../../katexHtmlToLatex';
 
 // Deliberately still includes `mjx-container` (MathJax 3 with assistive
@@ -18,7 +17,23 @@ function rootOf(el: Element): Element | null {
     return root;
 }
 
-/** Nearest `<math>` ancestor of a TeX annotation (same walk as copy.ts's findMathMLAncestor). */
+/**
+ * Whether a container renders as block/display math. `.katex-display` and a
+ * `display`-attributed `mjx-container` are the standard signals; some
+ * renderers (e.g. ChatGPT) skip the `.katex-display` wrapper and put
+ * `<math display="block">` directly inside `.katex` instead.
+ */
+function computeIsBlock(container: Element): boolean {
+    const tag = container.tagName.toLowerCase();
+    return container.classList.contains('katex-display')
+        || (tag === 'mjx-container' && container.hasAttribute('display'))
+        || container.querySelector('math[display="block"]') !== null;
+}
+
+/**
+ * Nearest `<math>` ancestor of a TeX annotation: the renderer's own semantic
+ * MathML tree, reused as-is by the Word pipeline.
+ */
 function mathAncestor(start: Element): Element | undefined {
     for (let el = start.parentElement; el; el = el.parentElement) {
         if (el.tagName.toLowerCase() === 'math') return el;
@@ -39,7 +54,17 @@ function hit(root: Element, latex: string, exact: boolean, mathml?: Element): Ma
     };
 }
 
-/** Annotation TeX if present and non-empty, else an approx reconstruction from the visual HTML. */
+/**
+ * Annotation TeX if present and non-empty, else an approx reconstruction from
+ * the visual HTML.
+ *
+ * The reconstruction exists because some renderers (e.g. ChatGPT, in some
+ * configurations) emit KaTeX with `output: 'html'`: no TeX source anywhere in
+ * the DOM. Separately, a browser's clipboard serialization of a selection
+ * often drops the annotation's content (it is visually hidden,
+ * screen-reader-only) while the surrounding container survives — which is
+ * why the pipelines pair cloned roots with live-page hits (pairClonedRoots).
+ */
 function extract(root: Element): MathHit | null {
     const annotation = root.querySelector(TEX_ANNOTATION);
     const tex = annotation?.textContent?.trim();

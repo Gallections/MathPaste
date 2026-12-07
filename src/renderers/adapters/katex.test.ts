@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { katexAdapter } from './katex';
 import { findRoots, extractHit } from '../resolve';
-import { computeIsBlock } from '../../domUtils';
 import { katexHtmlToLatex } from '../../katexHtmlToLatex';
 import {
     makeKatexDisplay, makeKatexInline, makeChatGptStyleBlock, makeMjxDisplay,
@@ -111,18 +110,21 @@ describe('katexAdapter.extract', () => {
         expect(katexAdapter.extract(el)!.latex).toBe('tex');
     });
 
-    describe('isBlock matches computeIsBlock for every block signal', () => {
+    // Block-detection rules (formerly domUtils.computeIsBlock, now internal to the adapter).
+    describe('isBlock for every block signal', () => {
         const cases: [string, () => HTMLElement, boolean][] = [
             ['.katex-display', () => makeKatexDisplay('x'), true],
             ['mjx-container[display]', () => makeMjxDisplay('x'), true],
             ['.katex > math[display="block"]', () => makeChatGptStyleBlock('x'), true],
             ['inline .katex', () => makeKatexInline('x'), false],
+            ['mjx-container without display', () => htmlToElement(
+                '<mjx-container><math><annotation encoding="application/x-tex">x</annotation></math></mjx-container>'), false],
+            ['mjx-container without display but math[display="block"]', () => htmlToElement(
+                '<mjx-container><math display="block"><annotation encoding="application/x-tex">x</annotation></math></mjx-container>'), true],
         ];
         for (const [name, make, expected] of cases) {
             it(name, () => {
-                const el = make();
-                expect(computeIsBlock(el)).toBe(expected);
-                expect(katexAdapter.extract(el)!.isBlock).toBe(computeIsBlock(el));
+                expect(katexAdapter.extract(make())!.isBlock).toBe(expected);
             });
         }
     });

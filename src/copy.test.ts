@@ -212,83 +212,62 @@ describe('processFromLiveDOMForWord', () => {
         expect(result!.html).toContain('FIRST_MARKER');
         expect(result!.html).toContain('SECOND_MARKER');
     });
+
+    it('synthesizes MathML via latexToMathML for an approx (HTML-only) hit with no tree', async () => {
+        const { processFromLiveDOMForWord } = await loadCopy();
+        const { KATEX_HTML_ONLY_FRAC } = await import('./testHelpers/katexFixtures');
+
+        document.body.innerHTML = `<span class="katex-display">${KATEX_HTML_ONLY_FRAC}</span>`;
+        const range = document.createRange();
+        range.selectNodeContents(document.body);
+
+        const result = processFromLiveDOMForWord([range])!;
+        expect(result.html).toContain('<mfrac>');
+        expect(result.html).toContain('display="block"');
+    });
 });
 
-// Regression coverage for a real bug found via live browser testing: the
-// Markdown format silently dropped all math (annotation missing from the
-// clipboard's serialized HTML — same root cause as the Word bug above) with
-// no live-DOM fallback to recover it, unlike every other format's pipeline.
-describe('patchMissingAnnotations', () => {
+// The Markdown path pairs each cloned root with its live-page hit via the
+// resolver (replaces the old patchMissingAnnotations — see resolve.test.ts).
+describe('markdownFromClone', () => {
     beforeEach(() => {
         document.body.innerHTML = '';
     });
 
-    /** Simulates a clipboard-parsed clone where the browser stripped the annotation's content. */
-    function makeClonedKatexWithEmptyAnnotation(): HTMLElement {
-        const wrapper = document.createElement('div');
-        wrapper.innerHTML =
-            '<span class="katex-display"><span class="katex"><span class="katex-mathml">' +
-            '<math><semantics><mrow><mi>x</mi></mrow>' +
-            '<annotation encoding="application/x-tex"></annotation>' +
-            '</semantics></math></span></span></span>';
-        return wrapper;
+    function cloneOfBody(): { clone: HTMLElement; ranges: Range[] } {
+        const range = document.createRange();
+        range.selectNodeContents(document.body);
+        const clone = document.createElement('div');
+        clone.appendChild(range.cloneContents());
+        return { clone, ranges: [range] };
     }
 
-    it('patches an empty annotation using the live element intersecting the selection', async () => {
-        const { patchMissingAnnotations } = await loadCopy();
+    it('uses the live TeX when the clone lost its annotation content', async () => {
+        const { markdownFromClone } = await loadCopy();
+        document.body.innerHTML = '<p>Before</p>';
+        document.body.appendChild(makeKatexDisplayWithMathML('x^2 + 1', 'LIVE'));
+        const { clone, ranges } = cloneOfBody();
+        clone.querySelector('annotation')!.textContent = '';
 
-        document.body.appendChild(makeKatexDisplayWithMathML('x^2 + 1', 'LIVE_MARKER'));
-        const range = document.createRange();
-        range.selectNodeContents(document.body);
-
-        const clonedBody = makeClonedKatexWithEmptyAnnotation();
-        patchMissingAnnotations(clonedBody, [range]);
-
-        const ann = clonedBody.querySelector('annotation[encoding="application/x-tex"]');
-        expect(ann?.textContent).toBe('x^2 + 1');
+        expect(markdownFromClone(clone, ranges)).toBe('Before\n\n$$x^2 + 1$$');
     });
 
-    it('leaves an already-present annotation untouched', async () => {
-        const { patchMissingAnnotations } = await loadCopy();
+    it('an equation nothing can convert contributes nothing', async () => {
+        const { markdownFromClone } = await loadCopy();
+        document.body.innerHTML = '<p>a <span class="katex"><span class="katex-mathml"><math>' +
+            '<annotation encoding="application/x-tex"> </annotation></math></span></span> b</p>';
+        const { clone, ranges } = cloneOfBody();
 
-        document.body.appendChild(makeKatexDisplayWithMathML('should-not-be-used', 'LIVE'));
-        const range = document.createRange();
-        range.selectNodeContents(document.body);
-
-        const wrapper = document.createElement('div');
-        wrapper.appendChild(makeKatexDisplayWithMathML('already-here', 'CLONE_MARKER'));
-        patchMissingAnnotations(wrapper, [range]);
-
-        const ann = wrapper.querySelector('annotation[encoding="application/x-tex"]');
-        expect(ann?.textContent).toBe('already-here');
+        expect(markdownFromClone(clone, ranges)).toBe('a  b');
     });
 
-    it('does nothing when there are no ranges', async () => {
-        const { patchMissingAnnotations } = await loadCopy();
+    it('keeps inline equations inline within surrounding prose', async () => {
+        const { markdownFromClone } = await loadCopy();
+        document.body.innerHTML = '<p>Let <span class="katex"><span class="katex-mathml"><math>' +
+            '<annotation encoding="application/x-tex">n</annotation></math></span></span> be odd.</p>';
+        const { clone, ranges } = cloneOfBody();
 
-        const clonedBody = makeClonedKatexWithEmptyAnnotation();
-        patchMissingAnnotations(clonedBody, []);
-
-        const ann = clonedBody.querySelector('annotation[encoding="application/x-tex"]');
-        expect(ann?.textContent).toBe('');
-    });
-
-    it('pairs multiple math elements positionally', async () => {
-        const { patchMissingAnnotations } = await loadCopy();
-
-        document.body.appendChild(makeKatexDisplayWithMathML('a', 'A'));
-        document.body.appendChild(makeKatexDisplayWithMathML('b', 'B'));
-        const range = document.createRange();
-        range.selectNodeContents(document.body);
-
-        const wrapper = document.createElement('div');
-        wrapper.appendChild(makeClonedKatexWithEmptyAnnotation());
-        wrapper.appendChild(makeClonedKatexWithEmptyAnnotation());
-        patchMissingAnnotations(wrapper, [range]);
-
-        const anns = wrapper.querySelectorAll('annotation[encoding="application/x-tex"]');
-        expect(anns[0].textContent).toBe('a');
-        expect(anns[1].textContent).toBe('b');
+        expect(markdownFromClone(clone, ranges)).toBe('Let $n$ be odd.');
     });
 });
 
