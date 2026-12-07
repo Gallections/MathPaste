@@ -106,9 +106,10 @@ Math Paste recognises the renderer behind the equations, so it works on any site
 
 | Family | Examples |
 |---|---|
-| KaTeX chatbots | ChatGPT, Claude, Gemini, Perplexity |
-| KaTeX documents | arXiv HTML, nLab, GitHub, SciPy docs |
-| Stack Exchange network | Math SE, MathOverflow, Physics SE, and more |
+| KaTeX chatbots | ChatGPT, Claude, Gemini, Perplexity, DeepSeek, Grok |
+| KaTeX documents | Brilliant |
+| MathML with TeX source | arXiv HTML (LaTeXML), nLab (itex), GitHub |
+| MathJax 2 | Stack Exchange network (Math SE, MathOverflow, Physics SE, and more), SciPy docs |
 | Wikipedia | Wikipedia and other MediaWiki math |
 | Google AI Mode | Google search AI answers |
 | MathJax 4 | ProofWiki, LibreTexts, Paul's Online Notes, Overleaf docs |
@@ -119,7 +120,7 @@ Site-specific macros (for example ProofWiki's `\R`) are expanded to standard LaT
 
 **Approximate conversion:** MathML-only pages (OpenStax, Khan Academy) and KaTeX output that carries no LaTeX source are converted from the rendered structure. Common math comes through well, but it is not guaranteed to match the author's original LaTeX.
 
-**Not supported:** canvas or MathQuill editors (Desmos, Symbolab), Wolfram MathWorld (equations are images, not LaTeX), and equations inside cross-origin iframes. DeepSeek, Grok, and Notion are untested.
+**Not supported:** canvas or MathQuill editors (Desmos, Symbolab), Wolfram MathWorld (equations are images, not LaTeX), and equations inside iframes (Math Paste runs in the top frame only). Notion is untested.
 
 ## Accuracy & warnings
 
