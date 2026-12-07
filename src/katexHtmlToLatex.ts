@@ -32,6 +32,18 @@ function vlistEntries(vlist: Element): Element[] {
     return Array.from(vlist.children).filter(c => (c as HTMLElement).style?.top !== undefined || c.hasAttribute('style'));
 }
 
+/**
+ * How far a vlist entry's content sits from the baseline, in em: negative is
+ * raised, positive is lowered. KaTeX positions each entry with `top` measured
+ * from the top of its `.pstrut` strut, so the strut height must be added back.
+ * Without a strut, `top` is already relative to the baseline.
+ */
+function baselineShiftEm(entry: Element, top: number): number {
+    const strut = Array.from(entry.children).find(c => c.classList.contains('pstrut')) as HTMLElement | undefined;
+    const m = /[\d.]+/.exec(strut?.style?.height ?? '');
+    return top + (m ? parseFloat(m[0]) : 0);
+}
+
 /** The actual content of one vlist entry, with its layout-only `.pstrut` stripped. */
 function entryContent(entry: Element): Element[] {
     return Array.from(entry.children).filter(c => !c.classList.contains('pstrut'));
@@ -152,10 +164,15 @@ function supSubToLatex(supsub: Element): { sup: string; sub: string } {
 
     if (entries.length === 0) return { sup: '', sub: '' };
     if (entries.length === 1) {
-        // A single entry could be either — negative-enough top means raised (sup);
-        // near-zero/positive top means lowered (sub).
+        // A single entry could be either. KaTeX measures `top` from the top of
+        // the entry's `.pstrut` (2.7em for scripts), so the raw value is
+        // always strongly negative — x_2 renders at top:-2.55em, x^2 at
+        // -3.063em. The baseline shift is `top + pstrut height`: negative
+        // means raised (superscript), positive means lowered (subscript).
         const content = entryContent(entries[0].el).map(nodeToLatex).join('').trim();
-        return entries[0].top < -0.5 ? { sup: content, sub: '' } : { sup: '', sub: content };
+        return baselineShiftEm(entries[0].el, entries[0].top) < 0
+            ? { sup: content, sub: '' }
+            : { sup: '', sub: content };
     }
     const sup = entryContent(entries[0].el).map(nodeToLatex).join('').trim();
     const sub = entryContent(entries[entries.length - 1].el).map(nodeToLatex).join('').trim();
