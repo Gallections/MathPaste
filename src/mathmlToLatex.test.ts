@@ -201,6 +201,48 @@ describe('mathmlToLatex — tokens and spacing', () => {
     });
 });
 
+describe('mathmlToLatex — valid LaTeX only (review fix round 1)', () => {
+    it('Latin-look-alike Greek capitals → upright Latin, never \\Alpha', () => {
+        expect(tex('<mi mathvariant="normal">Α</mi><mo>+</mo><mi>Β</mi>')).toBe('\\mathrm{A}+\\mathrm{B}');
+        expect(tex('<mi>Ο</mi><mi>ο</mi><mi>Χ</mi>')).toBe('\\mathrm{O}o\\mathrm{X}');
+    });
+
+    it('ε/φ are the variant shapes; ϵ/ϕ the plain ones', () => {
+        expect(tex('<mi>φ</mi><mo>+</mo><mi>ε</mi><mo>+</mo><mi>ϕ</mi><mo>+</mo><mi>ϵ</mi>'))
+            .toBe('\\varphi+\\varepsilon+\\phi+\\epsilon');
+    });
+
+    it('a prime-only superscript attaches to the base: f\', f\'\'(x), f\'\'\'', () => {
+        expect(tex('<msup><mi>f</mi><mo>′</mo></msup>')).toBe("f'");
+        expect(tex('<msup><mi>f</mi><mo>″</mo></msup><mo>(</mo><mi>x</mi><mo>)</mo>')).toBe("f''(x)");
+        expect(tex('<msup><mi>f</mi><mrow><mo>′</mo><mo>′</mo><mo>′</mo></mrow></msup>')).toBe("f'''");
+        expect(tex("<msup><mi>g</mi><mo>'</mo></msup>")).toBe("g'");
+        expect(tex('<msubsup><mi>y</mi><mi>i</mi><mo>′</mo></msubsup>')).toBe("y_{i}'");
+        expect(tex('<msup><mi>f</mi><mrow><mo>′</mo><mn>2</mn></mrow></msup>')).toBe("f^{'2}");
+    });
+
+    it('no double superscripts: ° or a lone prime after a scripted piece gets an empty base', () => {
+        expect(tex('<msup><mi>x</mi><mn>2</mn></msup><mo>°</mo>')).toBe('x^{2}{}^{\\circ}');
+        expect(tex('<msup><mi>x</mi><mn>2</mn></msup><mo>′</mo>')).toBe("x^{2}{}'");
+        expect(tex('<msup><mi>x</mi><mrow><mfrac><mn>1</mn><mn>2</mn></mfrac></mrow></msup><mo>°</mo>')).toBe('x^{\\frac{1}{2}}{}^{\\circ}');
+        expect(tex('<msub><mi>x</mi><mn>2</mn></msub><mo>°</mo>')).toBe('x_{2}^{\\circ}');
+        expect(tex('<mn>90</mn><mo>°</mo>')).toBe('90^{\\circ}');
+        expect(tex('<mi>x</mi><mo>′</mo><mo>′</mo>')).toBe("x''");
+    });
+
+    it('a newline before [ or * is not read as \\\\[dimen] / \\\\*', () => {
+        expect(tex('<mi>a</mi><mspace linebreak="newline"></mspace><mo>[</mo><mi>b</mi><mo>]</mo>')).toBe('a\\\\{}[b]');
+        expect(tex('<mi>a</mi><mspace linebreak="newline"></mspace><mo>*</mo>')).toBe('a\\\\{}*');
+        expect(tex('<mi>a</mi><mspace linebreak="newline"></mspace><mo>∗</mo>')).toBe('a\\\\\\ast');
+        expect(tex('<mo>\\</mo><mo>[</mo>')).toBe('\\backslash[');
+    });
+
+    it('a control word is separated from any following letter, not just ASCII', () => {
+        expect(tex('<mi>λ</mi><mi>д</mi>')).toBe('\\lambda д');
+        expect(tex('<mi>λ</mi><mi>é</mi>')).toBe('\\lambda é');
+    });
+});
+
 describe('mathmlToLatex — degradation', () => {
     it('unknown elements give their text and are listed once each, in order', () => {
         const r = mathmlToLatex(math('<mmultiscripts><mi>F</mi><mn>1</mn><none/></mmultiscripts><mo>+</mo><menclose><mi>a</mi></menclose><merror><mtext>oops</mtext></merror><menclose><mi>b</mi></menclose>'));

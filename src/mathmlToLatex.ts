@@ -5,9 +5,14 @@
 //
 // Spacing rule (one canonical rule, applied everywhere): pieces are
 // concatenated with no spaces, except that a control word (`\alpha`, `\to`,
-// `\quad`) followed by a letter gets exactly one space (`\pi r`, `\quad b`;
-// but `\pi2`, `\pi+\theta`, `\sum_{i=1}^{n}`). Table cells are joined with
-// ` & ` and rows with ` \\ `; nothing is padded inside `\begin{…}…\end{…}`.
+// `\quad`) followed by a letter (any script, `\p{L}`) gets exactly one space
+// (`\pi r`, `\quad b`, `\lambda д`; but `\pi2`, `\pi+\theta`,
+// `\sum_{i=1}^{n}`). Table cells are joined with ` & ` and rows with ` \\ `;
+// nothing is padded inside `\begin{…}…\end{…}`.
+//
+// Output is always compilable LaTeX: no double scripts (`x^{2}{}^{\circ}`),
+// prime-only superscripts attach to their base (`f'`), and `\\` is never
+// followed directly by `[` or `*`.
 //
 // Elements with no LaTeX mapping contribute their text content and their
 // name is returned in `degraded` (once each, in first-seen order).
@@ -79,14 +84,43 @@ const NAMED_SPACES: Record<string, number> = {
     veryverythickmathspace: 7 / 18,
 };
 
-/** Concatenates LaTeX pieces under the spacing rule (see header). */
+/** The script character (`^`/`_`) whose braced group ends `s`, if any. */
+function trailingScript(s: string): string | null {
+    if (!s.endsWith('}') || s.endsWith('\\}')) return null;
+    let depth = 0;
+    for (let i = s.length - 1; i >= 0; i--) {
+        const ch = s[i];
+        if ((ch === '{' || ch === '}') && s[i - 1] === '\\') { i--; continue; }
+        if (ch === '}') depth++;
+        else if (ch === '{' && --depth === 0) {
+            const before = s[i - 1];
+            return before === '^' || before === '_' ? before : null;
+        }
+    }
+    return null;
+}
+
+/**
+ * Concatenates LaTeX pieces under the spacing rule (see header), keeping the
+ * result valid: a superscript (`^…`, `'`) or subscript directly after the
+ * same kind of script gets an empty base `{}` (no double scripts), and a
+ * `\\` line break followed by `[` or `*` gets `{}` (not `\\[dimen]`/`\\*`).
+ */
 function cat(parts: string[]): string {
     let out = '';
     for (const p of parts) {
         if (!p) continue;
-        out += /\\[A-Za-z]+$/.test(out) && /^[A-Za-z]/.test(p) ? ` ${p}` : p;
+        const script = trailingScript(out);
+        if ((script === '^' && /^[\^']/.test(p)) || (script === '_' && p.startsWith('_'))) out += '{}';
+        else if (/(^|[^\\])(\\\\)+$/.test(out) && /^[[*]/.test(p)) out += '{}';
+        out += /\\[A-Za-z]+$/.test(out) && /^\p{L}/u.test(p) ? ` ${p}` : p;
     }
     return out;
+}
+
+/** True when `s` is only prime marks (as LaTeX `'`). */
+function isPrimes(s: string): boolean {
+    return /^'+$/.test(s);
 }
 
 function kids(el: Element): Element[] {
@@ -204,7 +238,10 @@ function arg(el: Element | undefined, ctx: Ctx): string {
 
 /** `base_{sub}^{sup}`, either script optional. */
 function scripts(b: string, sub: string | null, sup: string | null): string {
-    return b + (sub !== null ? `_{${sub}}` : '') + (sup !== null ? `^{${sup}}` : '');
+    // MathJax writes f' as <msup><mi>f</mi><mo>′</mo></msup>: `f^{'}` would be a
+    // second-level prime, so prime-only superscripts attach directly.
+    const supPart = sup === null ? '' : isPrimes(sup) ? sup : `^{${sup}}`;
+    return b + (sub !== null ? `_{${sub}}` : '') + supPart;
 }
 
 /** The text of `el` when it is a lone `mo` (possibly wrapped in single-child `mrow`s). */

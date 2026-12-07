@@ -43,17 +43,21 @@ export const SYMBOL_MAP: Record<string, string> = {
 
 export const GREEK_MAP: Record<string, string> = {
     "α": "\\alpha", "β": "\\beta", "γ": "\\gamma", "δ": "\\delta",
-    "ε": "\\epsilon", "ζ": "\\zeta", "η": "\\eta", "θ": "\\theta",
+    // U+03B5 ε / U+03C6 φ are the *variant* shapes (\varepsilon, \varphi);
+    // U+03F5 ϵ / U+03D5 ϕ are \epsilon / \phi (Unicode/MathJax convention).
+    "ε": "\\varepsilon", "ϵ": "\\epsilon", "ζ": "\\zeta", "η": "\\eta", "θ": "\\theta",
     "ι": "\\iota", "κ": "\\kappa", "λ": "\\lambda", "μ": "\\mu",
-    "ν": "\\nu", "ξ": "\\xi", "π": "\\pi", "ρ": "\\rho",
-    "σ": "\\sigma", "τ": "\\tau", "υ": "\\upsilon", "φ": "\\phi",
+    "ν": "\\nu", "ξ": "\\xi", "ο": "o", "π": "\\pi", "ρ": "\\rho",
+    "σ": "\\sigma", "τ": "\\tau", "υ": "\\upsilon", "φ": "\\varphi", "ϕ": "\\phi",
     "χ": "\\chi", "ψ": "\\psi", "ω": "\\omega",
-    "Α": "\\Alpha", "Β": "\\Beta", "Γ": "\\Gamma", "Δ": "\\Delta",
-    "Ε": "\\Epsilon", "Ζ": "\\Zeta", "Η": "\\Eta", "Θ": "\\Theta",
-    "Ι": "\\Iota", "Κ": "\\Kappa", "Λ": "\\Lambda", "Μ": "\\Mu",
-    "Ν": "\\Nu", "Ξ": "\\Xi", "Π": "\\Pi", "Ρ": "\\Rho",
-    "Σ": "\\Sigma", "Τ": "\\Tau", "Υ": "\\Upsilon", "Φ": "\\Phi",
-    "Χ": "\\Chi", "Ψ": "\\Psi", "Ω": "\\Omega",
+    // Capitals that look like Latin letters have no LaTeX command (\Alpha
+    // does not exist): use the upright Latin letter.
+    "Α": "\\mathrm{A}", "Β": "\\mathrm{B}", "Γ": "\\Gamma", "Δ": "\\Delta",
+    "Ε": "\\mathrm{E}", "Ζ": "\\mathrm{Z}", "Η": "\\mathrm{H}", "Θ": "\\Theta",
+    "Ι": "\\mathrm{I}", "Κ": "\\mathrm{K}", "Λ": "\\Lambda", "Μ": "\\mathrm{M}",
+    "Ν": "\\mathrm{N}", "Ξ": "\\Xi", "Ο": "\\mathrm{O}", "Π": "\\Pi", "Ρ": "\\mathrm{P}",
+    "Σ": "\\Sigma", "Τ": "\\mathrm{T}", "Υ": "\\Upsilon", "Φ": "\\Phi",
+    "Χ": "\\mathrm{X}", "Ψ": "\\Psi", "Ω": "\\Omega",
 };
 
 /**
@@ -88,8 +92,8 @@ export const MATHML_SYMBOL_MAP: Record<string, string> = {
     // delimiters
     "⌊": "\\lfloor", "⌋": "\\rfloor", "⌈": "\\lceil", "⌉": "\\rceil", "⟨": "\\langle", "⟩": "\\rangle",
     "〈": "\\langle", "〉": "\\rangle", "‖": "\\|",
-    // Greek variants (MathJax writes \\epsilon as ϵ and \\phi as ϕ)
-    "ϵ": "\\epsilon", "ϑ": "\\vartheta", "ϕ": "\\phi", "ϖ": "\\varpi", "ϱ": "\\varrho", "ς": "\\varsigma",
+    // Greek variants (ϵ and ϕ live in GREEK_MAP)
+    "ϑ": "\\vartheta", "ϖ": "\\varpi", "ϱ": "\\varrho", "ς": "\\varsigma",
     // letter-like symbols
     "ℝ": "\\mathbb{R}", "ℕ": "\\mathbb{N}", "ℤ": "\\mathbb{Z}", "ℚ": "\\mathbb{Q}", "ℂ": "\\mathbb{C}",
     "ℙ": "\\mathbb{P}", "ℍ": "\\mathbb{H}",
