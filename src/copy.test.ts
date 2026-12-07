@@ -787,12 +787,23 @@ describe('copy report', () => {
         }]);
     });
 
+    // A standard command AsciiMath has no rendering for (Task 15: a
+    // non-standard one like `\foo` is also flagged site-specific, below).
     it('AsciiMath reports commands its converter drops', async () => {
+        const out = await copy('math_paste_AsciiMath', katexInline('\\mathfrak{x}+1'));
+        expect(out.plain).toBe('(x)+1');
+        expect(reports).toEqual([{
+            formatId: 'math_paste_AsciiMath', total: 1, exact: 0, approx: 1, unconverted: 0,
+            notes: ['uses unsupported `\\mathfrak`'],
+        }]);
+    });
+
+    it('a non-standard command is reported site-specific as well as dropped', async () => {
         const out = await copy('math_paste_AsciiMath', katexInline('\\foo{x}+1'));
         expect(out.plain).toBe('(x)+1');
         expect(reports).toEqual([{
             formatId: 'math_paste_AsciiMath', total: 1, exact: 0, approx: 1, unconverted: 0,
-            notes: ['uses unsupported `\\foo`'],
+            notes: ['uses site-specific `\\foo`', 'uses unsupported `\\foo`'],
         }]);
     });
 

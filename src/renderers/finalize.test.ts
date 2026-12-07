@@ -1,0 +1,250 @@
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
+import { createHitFinalizer, finalizeHit, pageMacros, DEFINITION_ONLY } from './resolve';
+import { copyWith, resetMathpasteGlobals } from '../testHelpers/copyHarness';
+import { htmlToElement } from '../testHelpers/katexFixtures';
+import type { CopyReport, MathHit } from './types';
+import proofwikiMacro from './__fixtures__/proofwiki-mj4-chtml-macro.html?raw';
+import libretexts from './__fixtures__/libretexts-synthetic-mj4-chtml.html?raw';
+
+// proofwiki-mj4-chtml-macro: one paragraph of https://proofwiki.org/wiki/Quadratic_Formula,
+// captured 2026-12-06 (headless Chromium, MathJax 4.1.3 CHTML). Its source
+// `a, b, c \in \R` uses ProofWiki's config macro `\R` (`\mathbb R` live).
+// libretexts-synthetic-mj4-chtml: SYNTHETIC (LibreTexts 403s headless
+// browsers) — a hidden definition-only equation, then `\vecs{v}`.
+
+// The fixture's provenance comment would otherwise be copied with the paragraph.
+const LIBRETEXTS = libretexts.replace(/<!--[\s\S]*?-->/g, '');
+const PW_SOURCE = 'a, b, c \\in \\R';
+const VECS_EXPANDED = '\\overset { \\scriptstyle \\rightharpoonup} {\\mathbf{v}} ';
+
+function exactHit(latex: string, extra: Partial<MathHit> = {}): MathHit {
+    return {
+        root: document.createElement('span'), companions: [], latex, isBlock: false,
+        fidelity: 'exact', adapter: 'test', notes: [], ...extra,
+    };
+}
+
+function installMathJaxMacros(macros: Record<string, unknown>) {
+    (window as unknown as { MathJax: unknown }).MathJax = { startup: { document: { math: [] } }, config: { tex: { macros } } };
+}
+
+/** Counts `macros` bridge queries (each pageMacros() call asks once). */
+function countMacroQueries() {
+    let n = 0;
+    const listener = (e: Event) => { if ((e as CustomEvent).detail === 'macros') n++; };
+    document.addEventListener('mathpaste:query', listener, true);
+    return { get count() { return n; }, stop: () => document.removeEventListener('mathpaste:query', listener, true) };
+}
+
+beforeAll(async () => {
+    await import('../mathjaxBridge');
+});
+
+beforeEach(() => {
+    document.body.innerHTML = '';
+});
+
+afterEach(() => {
+    delete (window as unknown as { MathJax?: unknown }).MathJax;
+});
+
+describe('finalizeHit', () => {
+    const R = { R: { body: '\\mathbb{R}', nargs: 0 } };
+
+    it('expanded and fully resolved stays exact', () => {
+        const out = finalizeHit(exactHit('x \\in \\R'), R);
+        expect(out).toMatchObject({ latex: 'x \\in \\mathbb{R}', fidelity: 'exact', notes: [] });
+    });
+
+    it('unknown command → approx, source as-is, note names it', () => {
+        const out = finalizeHit(exactHit('x \\in \\R'), {});
+        expect(out).toMatchObject({ latex: 'x \\in \\R', fidelity: 'approx', notes: ['uses site-specific `\\R`'] });
+    });
+
+    it('one note per unknown command, after existing notes', () => {
+        const out = finalizeHit(exactHit('\\foo + \\bar{x} + \\baz + \\foo', { notes: ['n'] }), {});
+        expect(out.notes).toEqual(['n', 'uses site-specific `\\foo`', 'uses site-specific `\\baz`']);
+        expect(out.fidelity).toBe('approx');
+    });
+
+    it('runaway macro → approx with the depth note, and it finishes (Review Focus 5)', () => {
+        const out = finalizeHit(exactHit('\\a'), { a: { body: '\\a x', nargs: 0 } });
+        expect(out.fidelity).toBe('approx');
+        expect(out.notes).toContain('macro expansion depth exceeded');
+        expect(out.notes.some(n => n.startsWith('uses site-specific'))).toBe(false);
+    });
+
+    it('definitions inside the equation itself are honoured', () => {
+        const out = finalizeHit(exactHit('\\newcommand{\\e}{\\varepsilon} \\e > 0'), {});
+        expect(out).toMatchObject({ latex: '\\newcommand{\\e}{\\varepsilon} \\varepsilon > 0', fidelity: 'exact' });
+    });
+
+    it('approx hits are left alone', () => {
+        const hit = exactHit('\\R', { fidelity: 'approx', notes: ['converted from MathML'] });
+        expect(finalizeHit(hit, R)).toBe(hit);
+    });
+
+    it('keeps root, companions and mathml', () => {
+        const mathml = document.createElement('math');
+        const hit = exactHit('\\R', { mathml, isBlock: true });
+        const out = finalizeHit(hit, R);
+        expect(out.root).toBe(hit.root);
+        expect(out.mathml).toBe(mathml);
+        expect(out.isBlock).toBe(true);
+    });
+});
+
+describe('pageMacros', () => {
+    it('no MathJax, no definitions → empty', () => {
+        document.body.innerHTML = '<p>x</p>';
+        expect(pageMacros()).toEqual({});
+    });
+
+    it('reads MathJax.config.tex.macros through the bridge', () => {
+        installMathJaxMacros({ R: '\\mathbb R', paren: ['\\left( #1 \\right)', 1] });
+        expect(pageMacros()).toEqual({
+            R: { body: '\\mathbb R', nargs: 0 },
+            paren: { body: '\\left( #1 \\right)', nargs: 1 },
+        });
+    });
+
+    it('collects in-page definitions from every source kind; page wins over config', () => {
+        installMathJaxMacros({ R: '\\mathbf R', keep: 'k' });
+        document.body.innerHTML =
+            '<mjx-container><mjx-math data-latex="\\newcommand{\\R}{\\mathbb{R}}"></mjx-math></mjx-container>'
+            + '<svg><g data-mml-node="math" data-latex="\\def\\e{\\varepsilon}"></g></svg>'
+            + '<script type="math/tex">\\newcommand{\\N}{\\mathbb{N}}</script>'
+            + '<script type="math/tex; mode=display">\\renewcommand{\\Z}{\\mathbb{Z}}</script>'
+            + '<math><semantics><annotation encoding="application/x-tex">\\newcommand{\\Q}{\\mathbb{Q}}</annotation></semantics></math>'
+            + '<mjx-math data-latex="x^2"></mjx-math>';
+        expect(pageMacros()).toEqual({
+            R: { body: '\\mathbb{R}', nargs: 0 },
+            keep: { body: 'k', nargs: 0 },
+            e: { body: '\\varepsilon', nargs: 0 },
+            N: { body: '\\mathbb{N}', nargs: 0 },
+            Z: { body: '\\mathbb{Z}', nargs: 0 },
+            Q: { body: '\\mathbb{Q}', nargs: 0 },
+        });
+    });
+});
+
+describe('createHitFinalizer', () => {
+    it('drops definition-only equations', () => {
+        const finalize = createHitFinalizer(() => ({}));
+        expect(finalize(exactHit('\\newcommand{\\vecs}[1]{\\mathbf{#1}}'))).toBe(DEFINITION_ONLY);
+    });
+
+    it('passes null and approx through, and leaves all-standard hits untouched', () => {
+        const load = vi.fn(() => ({}));
+        const finalize = createHitFinalizer(load);
+        const std = exactHit('\\frac{a}{b} \\Rightarrow \\mathbb{R}');
+        const approx = exactHit('\\R', { fidelity: 'approx' });
+        expect(finalize(null)).toBeNull();
+        expect(finalize(std)).toBe(std);
+        expect(finalize(approx)).toBe(approx);
+        expect(load).not.toHaveBeenCalled();
+    });
+
+    it('loads the macro table lazily, at most once', () => {
+        const load = vi.fn(() => ({ R: { body: '\\mathbb{R}', nargs: 0 } }));
+        const finalize = createHitFinalizer(load);
+        expect(load).not.toHaveBeenCalled();
+        expect((finalize(exactHit('\\R')) as MathHit).latex).toBe('\\mathbb{R}');
+        expect((finalize(exactHit('\\R^2')) as MathHit).latex).toBe('\\mathbb{R}^2');
+        expect(load).toHaveBeenCalledTimes(1);
+    });
+
+    it('defaults to pageMacros', () => {
+        installMathJaxMacros({ R: '\\mathbb R' });
+        expect((createHitFinalizer()(exactHit('\\R')) as MathHit).latex).toBe('\\mathbb R');
+    });
+});
+
+describe('copy pipeline with site macros', () => {
+    afterEach(() => {
+        resetMathpasteGlobals();
+    });
+
+    async function copyWithReport(format: string, html: string) {
+        const reports: CopyReport[] = [];
+        const onReport = (e: Event) => reports.push((e as CustomEvent<CopyReport>).detail);
+        window.addEventListener('mathpaste:copy-report', onReport);
+        try {
+            const out = await copyWith(format, html);
+            return { out, reports };
+        } finally {
+            window.removeEventListener('mathpaste:copy-report', onReport);
+        }
+    }
+
+    it('ProofWiki without macros available → copied as-is, approx, note names \\R', async () => {
+        const { out, reports } = await copyWithReport('math_paste_LaTex', proofwikiMacro);
+        expect(out.prevented).toBe(true);
+        expect(out.plain).toContain(`Let ${PW_SOURCE}.`);
+        expect(reports).toEqual([expect.objectContaining({
+            total: 1, exact: 0, approx: 1, unconverted: 0, notes: ['uses site-specific `\\R`'],
+        })]);
+    });
+
+    it('ProofWiki with the bridge\'s macro table → exact, expanded', async () => {
+        installMathJaxMacros({ R: '\\mathbb{R}' });
+        const { out, reports } = await copyWithReport('math_paste_LaTex', proofwikiMacro);
+        expect(out.plain).toContain('Let a, b, c \\in \\mathbb{R}.');
+        expect(reports).toEqual([expect.objectContaining({ total: 1, exact: 1, approx: 0, notes: [] })]);
+    });
+
+    for (const format of ['math_paste_LaTex', 'math_paste_Markdown', 'math_paste_Word', 'math_paste_Typst']) {
+        it(`${format}: LibreTexts hidden definition is dropped from output and report; \\vecs expands`, async () => {
+            const { out, reports } = await copyWithReport(format, LIBRETEXTS);
+            expect(out.prevented).toBe(true);
+            expect(out.plain + out.html).not.toContain('newcommand');
+            // Word pastes MathJax's own <math>, whose data-latex attributes Word ignores.
+            expect(format === 'math_paste_Word' ? out.plain : out.plain + out.html).not.toContain('vecs');
+            if (format === 'math_paste_LaTex' || format === 'math_paste_Markdown') expect(out.plain).toContain(VECS_EXPANDED.trim());
+            expect(reports).toHaveLength(1);
+            expect(reports[0]).toMatchObject({ total: 1, unconverted: 0 });
+            expect(reports[0].notes.filter(n => /site-specific|macro/.test(n))).toEqual([]);
+            // Typst is approx only for its own converter's passthrough note.
+            if (format !== 'math_paste_Typst') expect(reports[0]).toMatchObject({ exact: 1, approx: 0, notes: [] });
+        });
+    }
+
+    it('a selection that is only the definition converts nothing and reports nothing', async () => {
+        const hidden = LIBRETEXTS.slice(0, LIBRETEXTS.indexOf('<p>The velocity'));
+        const { out, reports } = await copyWithReport('math_paste_LaTex', hidden);
+        expect(out.prevented).toBe(false);
+        expect(reports).toEqual([]);
+    });
+
+    it('runaway site macro → copy finishes, approx with the depth note', async () => {
+        installMathJaxMacros({ R: '\\R\\R' });
+        const { out, reports } = await copyWithReport('math_paste_LaTex', proofwikiMacro);
+        expect(out.prevented).toBe(true);
+        expect(reports).toEqual([expect.objectContaining({
+            total: 1, approx: 1, notes: ['macro expansion depth exceeded'],
+        })]);
+    });
+
+    it('asks the bridge for macros at most once per copy, and not at all for standard-only math', async () => {
+        installMathJaxMacros({ R: '\\mathbb{R}' });
+        const twice = proofwikiMacro + proofwikiMacro;
+        const q = countMacroQueries();
+        try {
+            await copyWithReport('math_paste_LaTex', twice);
+            expect(q.count).toBe(1);
+            await copyWithReport('math_paste_Markdown', twice);
+            expect(q.count).toBe(2);
+            await copyWithReport('math_paste_LaTex', '<mjx-container><mjx-math data-latex="\\frac{a}{b}">x</mjx-math></mjx-container>');
+            expect(q.count).toBe(2);
+        } finally {
+            q.stop();
+        }
+    });
+
+    it('a site macro in a KaTeX annotation with no table → approx note', async () => {
+        const el = htmlToElement('<span class="katex"><span class="katex-mathml"><math><semantics><mi>x</mi>'
+            + '<annotation encoding="application/x-tex">\\vecs{x}</annotation></semantics></math></span></span>');
+        const { reports } = await copyWithReport('math_paste_LaTex', el.outerHTML);
+        expect(reports[0].notes).toEqual(['uses site-specific `\\vecs`']);
+    });
+});

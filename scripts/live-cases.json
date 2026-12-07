@@ -51,6 +51,13 @@
     "expectText": "\\dfrac"
   },
   {
+    "name": "proofwiki-site-macro",
+    "url": "https://proofwiki.org/wiki/Quadratic_Formula",
+    "select": "p:has(> mjx-container > mjx-math[data-latex=\"a, b, c \\\\in \\\\R\"])",
+    "format": "math_paste_LaTex",
+    "expectText": "a, b, c \\in \\mathbb R"
+  },
+  {
     "name": "jupyterbook-mathjax3-exact",
     "url": "https://jupyterbook.org/en/stable/content/math.html",
     "select": "div.math > mjx-container",

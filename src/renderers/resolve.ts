@@ -1,5 +1,7 @@
 import type { MathHit, RendererAdapter, RootMatch } from './types';
 import { ADAPTERS } from './registry';
+import { expandMacros, fromMathJaxConfig, isDefinitionOnly, parseDefinitions, unknownCommands, type MacroTable } from '../macros';
+import { queryMacros } from '../bridgeClient';
 
 type Candidate = { root: Element; adapter: RendererAdapter };
 
@@ -144,4 +146,73 @@ export function pairClonedRoots(
         if (chosen) paired.set(m.root, chosen);
     });
     return paired;
+}
+
+// ─── Site macros ────────────────────────────────────────────────────────────
+
+/** Page math sources that may carry `\newcommand`-style definitions. */
+const DEFINITION_SOURCES =
+    'mjx-math[data-latex], g[data-latex], script[type^="math/tex"], annotation[encoding="application/x-tex"]';
+const HAS_DEFINITION = /\\(?:newcommand|renewcommand|providecommand|def|gdef|edef|xdef|DeclareMathOperator)(?![A-Za-z])/;
+
+/**
+ * The page's macro table: MathJax's `tex.macros` config (via the MAIN-world
+ * bridge), overlaid with every definition found in the page's own math
+ * sources — page-defined wins on conflicts. Reads the live document; call
+ * it at most once per copy (createHitFinalizer does).
+ */
+export function pageMacros(): MacroTable {
+    const table: MacroTable = fromMathJaxConfig(queryMacros());
+    for (const el of queryAll(document, DEFINITION_SOURCES)) {
+        const src = el.getAttribute('data-latex') ?? el.textContent ?? '';
+        if (HAS_DEFINITION.test(src)) Object.assign(table, parseDefinitions(src));
+    }
+    return table;
+}
+
+/**
+ * Expands site macros in an exact hit. Expanded and fully resolved stays
+ * exact; a runaway expansion keeps the source as written and turns approx
+ * ("macro expansion depth exceeded"); each command that is neither standard
+ * nor defined turns it approx with "uses site-specific `\name`". Definitions
+ * in the equation itself count too. Approx hits are returned unchanged.
+ */
+export function finalizeHit(hit: MathHit, defs: MacroTable): MathHit {
+    if (hit.fidelity !== 'exact') return hit;
+    const all = HAS_DEFINITION.test(hit.latex) ? { ...defs, ...parseDefinitions(hit.latex) } : defs;
+    const { latex, capped } = expandMacros(hit.latex, all);
+    if (capped) return { ...hit, fidelity: 'approx', notes: [...hit.notes, 'macro expansion depth exceeded'] };
+    const unknown = unknownCommands(latex, all);
+    if (unknown.length === 0) return latex === hit.latex ? hit : { ...hit, latex };
+    return {
+        ...hit,
+        latex,
+        fidelity: 'approx',
+        notes: [...hit.notes, ...unknown.map(name => `uses site-specific \`${name}\``)],
+    };
+}
+
+/** Finalizer verdict for an equation whose source is only macro definitions: drop it from output and report. */
+export const DEFINITION_ONLY = 'definition-only';
+
+/** Finalizes one copy's hits; see createHitFinalizer. */
+export type HitFinalizer = (hit: MathHit | null) => MathHit | null | typeof DEFINITION_ONLY;
+
+/**
+ * One copy's finalisation step, applied to every hit before it is formatted.
+ * Exact hits whose source is only definitions become DEFINITION_ONLY; exact
+ * hits using any non-standard command go through finalizeHit. The macro
+ * table is loaded lazily — only when such a hit appears — and at most once
+ * per finalizer, so create one finalizer per copy. Null and approx hits, and
+ * hits using only standard commands, pass through untouched.
+ */
+export function createHitFinalizer(loadMacros: () => MacroTable = pageMacros): HitFinalizer {
+    let defs: MacroTable | undefined;
+    return hit => {
+        if (!hit || hit.fidelity !== 'exact') return hit;
+        if (isDefinitionOnly(hit.latex)) return DEFINITION_ONLY;
+        if (unknownCommands(hit.latex, {}).length === 0) return hit;
+        defs ??= loadMacros();
+        return finalizeHit(hit, defs);
+    };
 }

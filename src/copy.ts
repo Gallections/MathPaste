@@ -2,7 +2,10 @@ import { htmlToMarkdown } from './markdownUtils';
 import { latexToMathMLReport } from './latexToMathML';
 import { latexToAsciiMath } from './latexToAsciiMath';
 import { buildCopyReport, dispatchCopyReport, WORD_FORMAT_ID } from './copyReport';
-import { findRoots, intersectingRoots, extractHit, pairClonedRoots } from './renderers/resolve';
+import {
+    findRoots, intersectingRoots, extractHit, pairClonedRoots, createHitFinalizer, DEFINITION_ONLY,
+    type HitFinalizer,
+} from './renderers/resolve';
 import type { FormatFn, FormatOutput, MathHit, ReportEntry, ReportedHit, RootMatch } from './renderers/types';
 import { getStoredFormat, getStoredFunctionalityEnabled, getStoredGeneration, onFormatChange, onFunctionalityEnabledChange } from './state';
 
@@ -146,7 +149,22 @@ function stripUnconverted(m: RootMatch) {
     for (const el of Array.from(m.root.querySelectorAll(dup))) el.parentNode?.removeChild(el);
 }
 
+/**
+ * A definition-only equation (e.g. LibreTexts' hidden `\newcommand` block),
+ * inside a private clone: removed with its companions, so it appears in
+ * neither the output nor the report.
+ */
+function dropDefinitionOnly(m: RootMatch) {
+    for (const node of [m.root, ...m.companions]) node.parentNode?.removeChild(node);
+}
+
 const unconverted = (): ReportEntry => ({ hit: null, degraded: [] });
+
+// Every hit passes through one HitFinalizer per copy before it is formatted
+// (site macros expanded, unresolvable commands flagged, definition-only
+// equations dropped — see createHitFinalizer). The copy handlers create it
+// once and hand it to every strategy they try, so the page's macro table is
+// read at most once per copy; the exported helpers default to a fresh one.
 
 /** Plain-text delimiters carry the author's own source: exact, no caveats. */
 const PLAIN_TEXT_SOURCE: ReportedHit = { fidelity: 'exact', notes: [] };
@@ -165,14 +183,22 @@ function liveEntriesFor(ranges: Range[]): (MathHit | null)[] {
  * cloned selection carries no usable math. Surrounding non-math text is not
  * preserved. `text` is null when nothing converted.
  */
-function formatLiveEntries(entries: (MathHit | null)[], formatFn: FormatFn): { text: string | null; results: ReportEntry[] } {
+function formatLiveEntries(
+    entries: (MathHit | null)[], formatFn: FormatFn, finalize: HitFinalizer,
+): { text: string | null; results: ReportEntry[] } {
     const texts: string[] = [];
-    const results = entries.map((hit): ReportEntry => {
-        if (!hit) return unconverted();
+    const results: ReportEntry[] = [];
+    for (const raw of entries) {
+        const hit = finalize(raw);
+        if (hit === DEFINITION_ONLY) continue;
+        if (!hit) {
+            results.push(unconverted());
+            continue;
+        }
         const out = formatFn(hit.latex, hit.isBlock);
         texts.push(out.text);
-        return { hit, degraded: out.degraded };
-    });
+        results.push({ hit, degraded: out.degraded });
+    }
     return { text: texts.length > 0 ? texts.join('\n') : null, results };
 }
 
@@ -211,8 +237,9 @@ function setUpMarkdownPaste(event: ClipboardEvent) {
     // extraction — surrounding non-math text isn't preserved in this path,
     // same tradeoff the other formats already accept in their own live-DOM
     // fallback.
+    const finalize = createHitFinalizer();
     if (findRoots(container).length === 0 && selRanges.length > 0) {
-        const live = formatLiveEntries(liveEntriesFor(selRanges), markdownFormat);
+        const live = formatLiveEntries(liveEntriesFor(selRanges), markdownFormat, finalize);
         if (live.text !== null) {
             if (setClipboardText(event, live.text.trim().replace(/\n{3,}/g, '\n\n'))) {
                 reportCopy(MARKDOWN_FORMAT_ID, live.results);
@@ -233,7 +260,7 @@ function setUpMarkdownPaste(event: ClipboardEvent) {
     // equation in the clone converted: unconverted roots keep their visible
     // content (stripUnconverted) and are reported (ruling R14). With no roots
     // at all the prose is still converted, with no report (ruling R12).
-    const md = markdownFromCloneWithReport(container, selRanges);
+    const md = markdownFromCloneWithReport(container, selRanges, finalize);
     if (setClipboardText(event, md.text)) reportCopy(MARKDOWN_FORMAT_ID, md.results);
 }
 
@@ -245,26 +272,36 @@ function setUpMarkdownPaste(event: ClipboardEvent) {
  * yields nothing keeps its visible content, minus the adapter's hidden
  * duplicates. Mutates `container` (a private clone).
  */
-export function markdownFromClone(container: HTMLElement, ranges: Range[]): string {
-    return markdownFromCloneWithReport(container, ranges).text;
+export function markdownFromClone(container: HTMLElement, ranges: Range[], finalize?: HitFinalizer): string {
+    return markdownFromCloneWithReport(container, ranges, finalize).text;
 }
 
 /** markdownFromClone plus one report entry per cloned root, in document order. */
-export function markdownFromCloneWithReport(container: HTMLElement, ranges: Range[]): { text: string; results: ReportEntry[] } {
+export function markdownFromCloneWithReport(
+    container: HTMLElement, ranges: Range[], finalize: HitFinalizer = createHitFinalizer(),
+): { text: string; results: ReportEntry[] } {
     // Unfiltered (nulls kept) — pairClonedRoots pairs by index.
     const paired = pairClonedRoots(container, () => liveEntriesFor(ranges));
+    const final = new Map<Element, MathHit>();
 
-    const results = findRoots(container).map((m): ReportEntry => {
-        const hit = paired.get(m.root);
+    const results: ReportEntry[] = [];
+    for (const m of findRoots(container)) {
+        const hit = finalize(paired.get(m.root) ?? null);
+        if (hit === DEFINITION_ONLY) {
+            dropDefinitionOnly(m);
+            continue;
+        }
         if (!hit) {
             stripUnconverted(m);
-            return unconverted();
+            results.push(unconverted());
+            continue;
         }
+        final.set(m.root, hit);
         removeCompanions(hit);
-        return { hit, degraded: [] };
-    });
+        results.push({ hit, degraded: [] });
+    }
 
-    const text = htmlToMarkdown(container, el => paired.get(el)).trim().replace(/\n{3,}/g, '\n\n');
+    const text = htmlToMarkdown(container, el => final.get(el)).trim().replace(/\n{3,}/g, '\n\n');
     return { text, results };
 }
 
@@ -300,17 +337,18 @@ function setUpWordPaste(event: ClipboardEvent) {
     const container = document.createElement('div');
     for (const range of selRanges) container.appendChild(range.cloneContents());
     const htmlText = container.innerHTML;
+    const finalize = createHitFinalizer();
 
     // ── Strategy 1: cloned HTML with rendered math ──
     if (htmlText) {
-        const cloned = processHTMLForWord(container, selRanges);
+        const cloned = processHTMLForWord(container, selRanges, finalize);
         if (cloned.replaced > 0) {
             if (setClipboardData(event, cloned.html, cloned.text)) reportCopy(WORD_FORMAT_ID, cloned.results);
             return;
         }
 
         // ── Strategy 1.5: HTML present but no usable math in it — fall back to live DOM ──
-        const live = wordFromLiveEntries(liveEntriesFor(selRanges));
+        const live = wordFromLiveEntries(liveEntriesFor(selRanges), finalize);
         if (live.html !== null) {
             if (setClipboardData(event, live.html, live.text)) reportCopy(WORD_FORMAT_ID, live.results);
             return;
@@ -337,21 +375,31 @@ function setUpWordPaste(event: ClipboardEvent) {
  * preserved here — only the equations are recovered. Null when nothing
  * converted.
  */
-export function processFromLiveDOMForWord(ranges: Range[]): { html: string; text: string; results: ReportEntry[] } | null {
-    const live = wordFromLiveEntries(liveEntriesFor(ranges));
+export function processFromLiveDOMForWord(
+    ranges: Range[], finalize: HitFinalizer = createHitFinalizer(),
+): { html: string; text: string; results: ReportEntry[] } | null {
+    const live = wordFromLiveEntries(liveEntriesFor(ranges), finalize);
     return live.html === null ? null : { html: live.html, text: live.text, results: live.results };
 }
 
-function wordFromLiveEntries(entries: (MathHit | null)[]): { html: string | null; text: string; results: ReportEntry[] } {
+function wordFromLiveEntries(
+    entries: (MathHit | null)[], finalize: HitFinalizer,
+): { html: string | null; text: string; results: ReportEntry[] } {
     const container = document.createElement("div");
     let converted = 0;
-    const results = entries.map((hit): ReportEntry => {
-        if (!hit) return unconverted();
+    const results: ReportEntry[] = [];
+    for (const raw of entries) {
+        const hit = finalize(raw);
+        if (hit === DEFINITION_ONLY) continue;
+        if (!hit) {
+            results.push(unconverted());
+            continue;
+        }
         if (converted++ > 0) container.appendChild(document.createTextNode(' '));
         const { el, degraded } = buildMathMLElement(hit);
         container.appendChild(el);
-        return { hit, degraded };
-    });
+        results.push({ hit, degraded });
+    }
     if (converted === 0) return { html: null, text: '', results };
     return { html: container.innerHTML, text: container.textContent ?? '', results };
 }
@@ -364,22 +412,29 @@ function wordFromLiveEntries(entries: (MathHit | null)[]): { html: string | null
 export function processHTMLForWord(
     htmlBody: HTMLElement,
     ranges: Range[] = [],
+    finalize: HitFinalizer = createHitFinalizer(),
 ): { html: string; text: string; replaced: number; results: ReportEntry[] } {
     const clone = htmlBody.cloneNode(true) as HTMLElement;
     const paired = pairClonedRoots(clone, () => liveEntriesFor(ranges));
     let replaced = 0;
 
-    const results = findRoots(clone).map((m): ReportEntry => {
-        const hit = paired.get(m.root) ?? null;
+    const results: ReportEntry[] = [];
+    for (const m of findRoots(clone)) {
+        const hit = finalize(paired.get(m.root) ?? null);
+        if (hit === DEFINITION_ONLY) {
+            dropDefinitionOnly(m);
+            continue;
+        }
         if (!hit) {
             stripUnconverted(m);
-            return unconverted();
+            results.push(unconverted());
+            continue;
         }
         const { el, degraded } = buildMathMLElement(hit);
         replaceHit(hit, el);
         replaced++;
-        return { hit, degraded };
-    });
+        results.push({ hit, degraded });
+    }
 
     return { html: clone.innerHTML, text: clone.textContent ?? '', replaced, results };
 }
@@ -477,10 +532,11 @@ function setUpMathPaste(event: ClipboardEvent, imgId: string | null) {
     for (const range of selRanges) container.appendChild(range.cloneContents());
     const htmlText = container.innerHTML;
     const plainText = sel?.toString() ?? "";
+    const finalize = createHitFinalizer();
 
     // ── Strategy 1: cloned HTML with rendered math ──
     if (htmlText) {
-        const cloned = processHTML(container, formatFn, selRanges);
+        const cloned = processHTML(container, formatFn, selRanges, finalize);
         if (cloned.replaced > 0) {
             if (setClipboardData(event, cloned.html, cloned.text)) reportCopy(imgId, cloned.results);
             return;
@@ -489,7 +545,7 @@ function setUpMathPaste(event: ClipboardEvent, imgId: string | null) {
         // ── Strategy 1.5: HTML present but no usable math in it — fall back to
         // the live DOM (each adapter applies its own extraction ladder there,
         // including any approximate reconstruction from the rendered layout). ──
-        const live = formatLiveEntries(liveEntriesFor(selRanges), formatFn);
+        const live = formatLiveEntries(liveEntriesFor(selRanges), formatFn, finalize);
         if (live.text !== null) {
             if (setClipboardText(event, live.text)) reportCopy(imgId, live.results);
             return;
@@ -522,22 +578,29 @@ export function processHTML(
     htmlBody: HTMLElement,
     formatFn: FormatFn,
     ranges: Range[] = [],
+    finalize: HitFinalizer = createHitFinalizer(),
 ): { html: string; text: string; replaced: number; results: ReportEntry[] } {
     const clone = htmlBody.cloneNode(true) as HTMLElement;
     const paired = pairClonedRoots(clone, () => liveEntriesFor(ranges));
     let replaced = 0;
 
-    const results = findRoots(clone).map((m): ReportEntry => {
-        const hit = paired.get(m.root) ?? null;
+    const results: ReportEntry[] = [];
+    for (const m of findRoots(clone)) {
+        const hit = finalize(paired.get(m.root) ?? null);
+        if (hit === DEFINITION_ONLY) {
+            dropDefinitionOnly(m);
+            continue;
+        }
         if (!hit) {
             stripUnconverted(m);
-            return unconverted();
+            results.push(unconverted());
+            continue;
         }
         const out = formatFn(hit.latex, hit.isBlock);
         replaceHit(hit, document.createTextNode(out.text));
         replaced++;
-        return { hit, degraded: out.degraded };
-    });
+        results.push({ hit, degraded: out.degraded });
+    }
 
     return { html: clone.innerHTML, text: clone.textContent ?? '', replaced, results };
 }
