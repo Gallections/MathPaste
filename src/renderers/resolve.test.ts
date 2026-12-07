@@ -4,6 +4,7 @@ import { ADAPTERS, combinedSelector } from './registry';
 import { katexAdapter } from './adapters/katex';
 import { mathjax2Adapter } from './adapters/mathjax2';
 import { wikipediaAdapter } from './adapters/wikipedia';
+import { googleXpmAdapter } from './adapters/googleXpm';
 import type { MathHit, RendererAdapter, RootMatch } from './types';
 import { processFromLiveDOM } from '../domUtils';
 import { katexHtmlToLatex } from '../katexHtmlToLatex';
@@ -44,7 +45,7 @@ describe('registry', () => {
     });
 
     it('combinedSelector joins every adapter selector', () => {
-        expect(combinedSelector()).toBe(`${wikipediaAdapter.selector}, ${mathjax2Adapter.selector}, .katex-display, .katex, mjx-container, math`);
+        expect(combinedSelector()).toBe(`${wikipediaAdapter.selector}, ${googleXpmAdapter.selector}, ${mathjax2Adapter.selector}, .katex-display, .katex, mjx-container, math`);
         expect(combinedSelector([katexAdapter, fakeAdapter({})])).toBe('.katex-display, .katex, mjx-container, .fake');
         expect(combinedSelector([])).toBe('');
     });

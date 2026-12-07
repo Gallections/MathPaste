@@ -26,5 +26,13 @@
     "select": "p:has(> .mwe-math-mathml-a11y > .mwe-math-element-block)",
     "format": "math_paste_LaTex",
     "expectText": "\\frac{-b"
+  },
+  {
+    "name": "google-ai-mode",
+    "url": "https://www.google.com/search?q=derive+the+quadratic+formula&udm=50",
+    "select": "[data-xpm-copy-root]:has(img[data-xpm-latex*=\"frac\"])",
+    "format": "math_paste_LaTex",
+    "expectText": "\\frac",
+    "optional": true
   }
 ]

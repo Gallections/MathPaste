@@ -83,11 +83,11 @@ try {
     } catch (e) {
       detail = e.message.split('\n')[0];
     }
-    results.push({ name: c.name, ok, detail });
+    results.push({ name: c.name, ok, detail, optional: c.optional === true });
   }
-  for (const r of results) console.log(`${r.name.padEnd(30)} ${r.ok ? 'PASS' : 'FAIL'} ${r.detail}`);
+  for (const r of results) console.log(`${r.name.padEnd(30)} ${r.ok ? 'PASS' : r.optional ? 'SKIP (optional)' : 'FAIL'} ${r.detail}`);
   await context.close();
-  process.exitCode = results.every((r) => r.ok) ? 0 : 1;
+  process.exitCode = results.every((r) => r.ok || r.optional) ? 0 : 1;
 } catch (e) {
   console.error(`live-check could not run: ${e.message}`);
   process.exitCode = 1;
