@@ -55,3 +55,47 @@ export const GREEK_MAP: Record<string, string> = {
     "Σ": "\\Sigma", "Τ": "\\Tau", "Υ": "\\Upsilon", "Φ": "\\Phi",
     "Χ": "\\Chi", "Ψ": "\\Psi", "Ω": "\\Omega",
 };
+
+/**
+ * Further glyphs MathML carries as literal Unicode (operators, arrows,
+ * relations, letter-like symbols, Greek variants). Used by `mathmlToLatex`
+ * only, after GREEK_MAP and SYMBOL_MAP, so KaTeX reconstruction is unchanged.
+ * Values carry no trailing space: the converter adds separators itself.
+ */
+export const MATHML_SYMBOL_MAP: Record<string, string> = {
+    // relations
+    "⊇": "\\supseteq", "⊃": "\\supset", "⊊": "\\subsetneq", "⊋": "\\supsetneq",
+    "≅": "\\cong", "∼": "\\sim", "≃": "\\simeq", "∝": "\\propto", "≪": "\\ll", "≫": "\\gg",
+    "⊥": "\\perp", "∥": "\\parallel", "∣": "\\mid", "∤": "\\nmid", "≺": "\\prec", "≻": "\\succ",
+    "⪯": "\\preceq", "⪰": "\\succeq", "⊢": "\\vdash", "⊨": "\\models", "≐": "\\doteq",
+    "≜": "\\triangleq", "≦": "\\leqq", "≧": "\\geqq", "⩽": "\\leqslant", "⩾": "\\geqslant",
+    "≰": "\\nleq", "≱": "\\ngeq", "≢": "\\not\\equiv", "∋": "\\ni", "≔": ":=",
+    // arrows
+    "←": "\\leftarrow", "↔": "\\leftrightarrow", "⇐": "\\Leftarrow", "↑": "\\uparrow",
+    "↓": "\\downarrow", "↦": "\\mapsto", "⟶": "\\longrightarrow", "⟵": "\\longleftarrow",
+    "⟼": "\\longmapsto", "↪": "\\hookrightarrow", "⟹": "\\implies", "⟸": "\\impliedby",
+    "⟺": "\\iff", "⇑": "\\Uparrow", "⇓": "\\Downarrow", "⇀": "\\rightharpoonup",
+    // binary operators and big operators
+    "∘": "\\circ", "∙": "\\bullet", "•": "\\bullet", "·": "\\cdot", "⊕": "\\oplus", "⊗": "\\otimes",
+    "⊙": "\\odot", "⊖": "\\ominus", "†": "\\dagger", "‡": "\\ddagger", "∗": "\\ast", "⋆": "\\star",
+    "∖": "\\setminus", "⨯": "\\times", "∮": "\\oint", "∬": "\\iint", "∭": "\\iiint",
+    "⋂": "\\bigcap", "⋃": "\\bigcup", "⨁": "\\bigoplus", "⨂": "\\bigotimes", "⋁": "\\bigvee", "⋀": "\\bigwedge",
+    "∐": "\\coprod",
+    // logic, misc symbols
+    "∀": "\\forall", "∃": "\\exists", "∄": "\\nexists", "∴": "\\therefore", "∵": "\\because",
+    "√": "\\surd", "∠": "\\angle", "△": "\\triangle", "°": "^{\\circ}", "⋮": "\\vdots", "⋱": "\\ddots",
+    "ℓ": "\\ell", "ℏ": "\\hbar", "ℵ": "\\aleph", "℘": "\\wp", "ı": "\\imath", "ȷ": "\\jmath",
+    // delimiters
+    "⌊": "\\lfloor", "⌋": "\\rfloor", "⌈": "\\lceil", "⌉": "\\rceil", "⟨": "\\langle", "⟩": "\\rangle",
+    "〈": "\\langle", "〉": "\\rangle", "‖": "\\|",
+    // Greek variants (MathJax writes \\epsilon as ϵ and \\phi as ϕ)
+    "ϵ": "\\epsilon", "ϑ": "\\vartheta", "ϕ": "\\phi", "ϖ": "\\varpi", "ϱ": "\\varrho", "ς": "\\varsigma",
+    // letter-like symbols
+    "ℝ": "\\mathbb{R}", "ℕ": "\\mathbb{N}", "ℤ": "\\mathbb{Z}", "ℚ": "\\mathbb{Q}", "ℂ": "\\mathbb{C}",
+    "ℙ": "\\mathbb{P}", "ℍ": "\\mathbb{H}",
+    "ℒ": "\\mathcal{L}", "ℱ": "\\mathcal{F}", "ℋ": "\\mathcal{H}", "ℐ": "\\mathcal{I}", "ℳ": "\\mathcal{M}",
+    "ℛ": "\\mathcal{R}", "ℬ": "\\mathcal{B}", "ℰ": "\\mathcal{E}",
+    "ℭ": "\\mathfrak{C}", "ℌ": "\\mathfrak{H}", "ℑ": "\\Im", "ℜ": "\\Re", "ℨ": "\\mathfrak{Z}",
+    // primes
+    "′": "'", "″": "''", "‴": "'''",
+};
