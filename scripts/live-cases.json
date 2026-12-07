@@ -12,5 +12,12 @@
     "select": "table.ltx_equation",
     "format": "math_paste_LaTex",
     "expectText": "\\mathrm{softmax}"
+  },
+  {
+    "name": "mathoverflow-mathjax2",
+    "url": "https://mathoverflow.net/questions/7584/",
+    "select": ".s-prose .MathJax",
+    "format": "math_paste_Obsidian",
+    "expectText": "$"
   }
 ]

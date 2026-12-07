@@ -1,0 +1,112 @@
+import type { MathHit, RendererAdapter } from '../types';
+
+const SELECTOR = '.MathJax, .MathJax_Display, .MathJax_Preview, script[type^="math/tex"]';
+const FRAME = '.MathJax';
+const DISPLAY = '.MathJax_Display';
+const PREVIEW = '.MathJax_Preview';
+const FRAME_SUFFIX = '-Frame';
+
+/** Whichever node is the top of the tree `el` lives in: a document, fragment, or (detached) topmost element. */
+function scopeOf(el: Element): ParentNode {
+    const top = el.getRootNode();
+    return top as unknown as ParentNode;
+}
+
+/** The equation element with `id` anywhere in `el`'s tree (works inside detached clones). */
+function byId(el: Element, id: string): Element | null {
+    if (!id) return null;
+    const safe = id.replace(/["\\]/g, '\\$&');
+    return scopeOf(el).querySelector?.(`[id="${safe}"]`) ?? null;
+}
+
+function isScript(el: Element): boolean {
+    return el.localName === 'script';
+}
+
+/** Outermost `.MathJax` frame ancestor-or-self of `el`. */
+function outerFrame(el: Element): Element | null {
+    let frame = el.closest(FRAME);
+    if (!frame) return null;
+    for (let up = frame.parentElement?.closest(FRAME); up; up = up.parentElement?.closest(FRAME)) frame = up;
+    return frame;
+}
+
+/** The frame `.MathJax` an equation root contains (or is). */
+function frameOf(root: Element): Element | null {
+    return root.matches(FRAME) ? root : root.querySelector(FRAME);
+}
+
+/** The frame that follows a preview: its next sibling, or (after the HTML parser split a `<p>`) the next sibling of its parent. */
+function frameAfterPreview(preview: Element): Element | null {
+    let node: Element | null = preview;
+    for (let depth = 0; node && depth < 2; depth++, node = node.parentElement) {
+        const next = node.nextElementSibling;
+        if (next?.matches(`${FRAME}, ${DISPLAY}`)) return next;
+        if (next) return null;
+    }
+    return null;
+}
+
+function rootOf(el: Element): Element | null {
+    // MathJax 3 also puts `class="MathJax"` on its <mjx-container>; that is not ours.
+    if (el.closest('mjx-container')) return null;
+    if (el.matches(PREVIEW)) return frameAfterPreview(el) ? rootOf(frameAfterPreview(el)!) : null;
+    if (isScript(el)) {
+        const frame = byId(el, `${el.id}${FRAME_SUFFIX}`);
+        return frame ? rootOf(frame) : el;
+    }
+    const display = el.closest(DISPLAY);
+    if (display) return display;
+    return outerFrame(el);
+}
+
+/** The `<script type="math/tex">` paired with `root`'s frame by id (`X-Frame` → `X`). */
+function scriptOf(root: Element): Element | null {
+    if (isScript(root)) return root;
+    const frame = frameOf(root);
+    const id = frame?.id;
+    if (!id || !id.endsWith(FRAME_SUFFIX)) return null;
+    const script = byId(root, id.slice(0, -FRAME_SUFFIX.length));
+    return script && isScript(script) ? script : null;
+}
+
+/** The preview placed right before `root`, directly or just outside a `<p>` the parser closed around it. */
+function previewOf(root: Element): Element | null {
+    const prev = root.previousElementSibling;
+    if (prev?.matches(PREVIEW)) return prev;
+    const last = prev?.lastElementChild;
+    if (last?.matches(PREVIEW) && prev && prev.children.length === 1) return last;
+    return null;
+}
+
+function companionsOf(root: Element): Node[] {
+    if (isScript(root)) return [];
+    const out: Node[] = [];
+    const script = scriptOf(root);
+    if (script) out.push(script);
+    const preview = previewOf(root);
+    if (preview) out.push(preview);
+    return out;
+}
+
+function extract(root: Element): MathHit | null {
+    const script = scriptOf(root);
+    let latex = script?.textContent?.trim() ?? '';
+    // Zhihu keeps the source on an ancestor when the script is absent.
+    if (!latex) latex = root.closest('span[data-tex]')?.getAttribute('data-tex')?.trim() ?? '';
+    if (!latex) return null;
+    const isBlock = script
+        ? (script.getAttribute('type') ?? '').includes('mode=display')
+        : root.matches(DISPLAY) || root.closest(DISPLAY) !== null;
+    return { root, companions: [], latex, isBlock, fidelity: 'exact', adapter: 'mathjax2', notes: [] };
+}
+
+export const mathjax2Adapter: RendererAdapter = {
+    id: 'mathjax2',
+    priority: 80,
+    selector: SELECTOR,
+    duplicateSelector: '.MJX_Assistive_MathML',
+    rootOf,
+    companionsOf,
+    extract,
+};
