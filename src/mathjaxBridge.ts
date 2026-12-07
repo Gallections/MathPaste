@@ -3,10 +3,22 @@
 // read `window.MathJax`, which content scripts cannot see.
 //
 // Protocol: the isolated script dispatches `CustomEvent('mathpaste:query')`
-// with a STRING detail ('tex' on an mjx-container, 'macros' on <html>);
-// dispatchEvent runs this listener synchronously, and the answer goes back
-// through a transient DOM attribute that the client reads and removes at once.
-// Nothing here may throw into the page or change it beyond that attribute.
+// with a STRING detail ('tex' on an mjx-container, 'macros' on <html>) —
+// detail objects don't cross worlds reliably, strings do. dispatchEvent runs
+// this listener synchronously, and the answer goes back through a transient
+// DOM attribute (the DOM is the one thing both worlds share). The client
+// removes any existing attribute BEFORE dispatching, so it never reads a
+// stale or page-planted value, and reads (then removes) it right AFTER the
+// synchronous dispatch returns — inside the same copy handler.
+//
+// Accepted side effects, all within the page's own control:
+// - Anyone can dispatch `mathpaste:query`: a page-triggered query gets the
+//   attribute written and nobody removes it. The page controls its own DOM,
+//   so this exposes nothing it couldn't read from window.MathJax itself.
+// - MutationObservers on the page see the transient set/remove pair.
+// - A page can also write the attributes itself (spoof an answer); the client
+//   type-checks whatever it parses.
+// Nothing here may throw into the page or change it beyond those attributes.
 
 const QUERY_EVENT = 'mathpaste:query';
 const TEX_ATTR = 'data-mathpaste-tex';
@@ -27,15 +39,51 @@ function mathJax(): MathJaxGlobal | undefined {
     return mj?.startup?.document ? mj : undefined;
 }
 
+// Per-copy lookup: typesetRoot → MathItem, so a copy over N containers walks
+// MathJax's list once instead of once per container. Rebuilt when the list
+// object changes (new MathJax document) or on a miss — but a miss rebuilds
+// only if the map wasn't already built in this tick, so containers MathJax never typeset (or MathML-only pages full
+// of strangers) can't bring back a walk per query. Equations typeset later
+// are picked up by the first miss of the next copy (a later task). A cached
+// item is re-checked (`typesetRoot === target`) and read fresh, so a
+// re-rendered item answers its current source.
+let cache: { list: Iterable<MathItem>; byRoot: WeakMap<object, MathItem> } | undefined;
+let builtThisTick = false;
+
+function rebuild(list: Iterable<MathItem>): void {
+    const byRoot = new WeakMap<object, MathItem>();
+    for (const item of list) {
+        const root = item?.typesetRoot;
+        if (root && typeof root === 'object' && !byRoot.has(root)) byRoot.set(root, item);
+    }
+    cache = { list, byRoot };
+    if (!builtThisTick) {
+        builtThisTick = true;
+        queueMicrotask(() => { builtThisTick = false; });
+    }
+}
+
+function lookup(list: Iterable<MathItem>, target: Element): MathItem | undefined {
+    const cached = (): MathItem | undefined => {
+        const item = cache?.byRoot.get(target);
+        return item?.typesetRoot === target ? item : undefined;
+    };
+    if (cache?.list !== list) {
+        rebuild(list);
+        return cached();
+    }
+    const hit = cached();
+    if (hit || builtThisTick) return hit;
+    rebuild(list);
+    return cached();
+}
+
 function answerTex(mj: MathJaxGlobal, target: Element): void {
     const list = mj.startup?.document?.math;
     if (!list || typeof list[Symbol.iterator] !== 'function') return;
-    for (const item of list) {
-        if (item?.typesetRoot !== target) continue;
-        if (item.inputJax?.name === 'TeX' && typeof item.math === 'string') {
-            target.setAttribute(TEX_ATTR, JSON.stringify({ tex: item.math, display: item.display === true }));
-        }
-        return;
+    const item = lookup(list, target);
+    if (item && item.inputJax?.name === 'TeX' && typeof item.math === 'string') {
+        target.setAttribute(TEX_ATTR, JSON.stringify({ tex: item.math, display: item.display === true }));
     }
 }
 

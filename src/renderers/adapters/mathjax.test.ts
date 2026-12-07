@@ -466,6 +466,25 @@ describe('MathJax 3 bridge → exact TeX (Task 14)', () => {
             }
         });
 
+        it('a copy over N MathJax containers walks the math list once', async () => {
+            const N = 30;
+            const html = Array.from({ length: N }, (_, i) =>
+                `<p>t${i} <mjx-container><mjx-math>x${i}</mjx-math></mjx-container></p>`).join('');
+            const list = {
+                walks: 0,
+                *[Symbol.iterator]() {
+                    list.walks++;
+                    yield* Array.from(document.querySelectorAll('mjx-container')).map((typesetRoot, i) => (
+                        { typesetRoot, math: `y_{${i}}`, display: false, inputJax: { name: 'TeX' } }));
+                },
+            };
+            (window as unknown as MathJaxWindow).MathJax = { startup: { document: { math: list } }, config: {} };
+            const out = await copyWith('math_paste_LaTex', html);
+            expect(out.prevented).toBe(true);
+            for (let i = 0; i < N; i++) expect(out.plain).toContain(`t${i} y_{${i}}`);
+            expect(list.walks).toBe(1);
+        });
+
         it("Jupyter Book Word copy: MathJax's assistive <math>, both equations exact", async () => {
             items = texItems(JB_TEX);
             const reports: CopyReport[] = [];

@@ -196,3 +196,74 @@ describe('bridge re-injection', () => {
         expect(setAttr).toHaveBeenCalledTimes(1);
     });
 });
+
+describe('bridge lookup cache (R23)', () => {
+    /** A stable list object (like MathJax 3's MathList) that counts full walks. */
+    function countingList(items: () => FakeItem[]) {
+        const list = {
+            walks: 0,
+            *[Symbol.iterator]() { list.walks++; yield* items(); },
+        };
+        (window as unknown as { MathJax: unknown }).MathJax = { startup: { document: { math: list } }, config: {} };
+        return list;
+    }
+    const tick = () => new Promise<void>(r => setTimeout(r, 0));
+
+    it('N queries in one copy walk the math list once', () => {
+        const roots = Array.from({ length: 50 }, container);
+        const list = countingList(() => roots.map((typesetRoot, i) => (
+            { typesetRoot, math: `x_{${i}}`, display: false, inputJax: { name: 'TeX' } })));
+        roots.forEach((r, i) => expect(queryTex(r)).toEqual({ tex: `x_{${i}}`, display: false }));
+        expect(list.walks).toBe(1);
+    });
+
+    it('containers MathJax never typeset cost no extra walk in the tick the map was built', () => {
+        const a = container();
+        const list = countingList(() => [{ typesetRoot: a, math: 'a', display: false, inputJax: { name: 'TeX' } }]);
+        const strangers = Array.from({ length: 20 }, container);
+        expect(queryTex(a)).not.toBeNull();
+        for (const s of strangers) expect(queryTex(s)).toBeNull();
+        expect(list.walks).toBe(1);
+    });
+
+    it('equations typeset after the cache was built are found on a later copy', async () => {
+        const a = container();
+        const items: FakeItem[] = [{ typesetRoot: a, math: 'a', display: false, inputJax: { name: 'TeX' } }];
+        const list = countingList(() => items);
+        expect(queryTex(a)).toEqual({ tex: 'a', display: false });
+        await tick();
+        const b = container();
+        items.push({ typesetRoot: b, math: 'b', display: true, inputJax: { name: 'TeX' } });
+        expect(queryTex(b)).toEqual({ tex: 'b', display: true });
+        expect(list.walks).toBe(2);
+    });
+
+    it('a re-rendered item (same MathItem, new TeX) answers its current source', async () => {
+        const a = container();
+        const item = { typesetRoot: a, math: 'old', display: false, inputJax: { name: 'TeX' } };
+        countingList(() => [item]);
+        expect(queryTex(a)!.tex).toBe('old');
+        item.math = 'new';
+        expect(queryTex(a)!.tex).toBe('new');
+    });
+
+    it('an item moved to another container is not answered for its old container', async () => {
+        const a = container();
+        const b = container();
+        const item = { typesetRoot: a as Element, math: 'm', display: false, inputJax: { name: 'TeX' } };
+        countingList(() => [item]);
+        expect(queryTex(a)).not.toBeNull();
+        await tick();
+        item.typesetRoot = b;
+        expect(queryTex(a)).toBeNull();
+        expect(queryTex(b)).toEqual({ tex: 'm', display: false });
+    });
+
+    it('a replaced MathJax document (new list object) is re-read at once', () => {
+        const a = container();
+        countingList(() => [{ typesetRoot: a, math: 'first', display: false, inputJax: { name: 'TeX' } }]);
+        expect(queryTex(a)!.tex).toBe('first');
+        countingList(() => [{ typesetRoot: a, math: 'second', display: false, inputJax: { name: 'TeX' } }]);
+        expect(queryTex(a)!.tex).toBe('second');
+    });
+});
