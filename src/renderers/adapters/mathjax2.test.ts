@@ -4,6 +4,7 @@ import { findRoots, extractHit } from '../resolve';
 import { copyWith } from '../../testHelpers/copyHarness';
 import { htmlToElement } from '../../testHelpers/katexFixtures';
 import fixture from '../__fixtures__/mathjax2.html?raw';
+import svgFixture from '../__fixtures__/mathjax2-svg.html?raw';
 
 // Captured from https://mathoverflow.net/questions/7584/ (MathJax 2.7.5, the
 // same setup Math StackExchange uses; math.stackexchange.com was behind a
@@ -25,7 +26,10 @@ describe('mathjax2Adapter metadata', () => {
     it('has the agreed id, priority, selector and duplicate selector', () => {
         expect(mathjax2Adapter.id).toBe('mathjax2');
         expect(mathjax2Adapter.priority).toBe(80);
-        expect(mathjax2Adapter.selector).toBe('.MathJax, .MathJax_Display, .MathJax_Preview, script[type^="math/tex"]');
+        expect(mathjax2Adapter.selector).toBe(
+            '.MathJax, .MathJax_SVG, .MathJax_CHTML, .MathJax_PHTML, .MathJax_MathML, '
+            + '.MathJax_Display, .MathJax_SVG_Display, .MathJax_CHTML_Display, .MathJax_PHTML_Display, .MathJax_MathML_Display, '
+            + '.MathJax_Preview, script[type^="math/tex"]');
         expect(mathjax2Adapter.duplicateSelector).toBe('.MJX_Assistive_MathML');
     });
 });
@@ -139,19 +143,23 @@ describe('copy pipeline', () => {
     // INLINE_2 contains INLINE_1 as a substring, so count INLINE_1 outside INLINE_2.
     const countOf = (hay: string, s: string) => s === INLINE_1 ? count(hay.split(INLINE_2).join(''), s) : count(hay, s);
 
-    it('LaTeX copy of the whole fixture: each source appears exactly once, no script/preview leak', async () => {
+    const PROSE_1 = 'Derivatives.  The easiest example is the differential of a map ';
+    const PROSE_2 = '.  This is often given by the Jacobian matrix, and while the Jacobian is very useful in computation, '
+        + 'it was not at all clear to me how it generalises the ordinary derivative, until I saw the proof that it '
+        + 'satisfies the coordinate-free definition of a derivative at a point.  Namely, the map ';
+    const EXPECTED = `${PROSE_1}${INLINE_1}${PROSE_2}${INLINE_2} such that${DISPLAY_1}
+`;
+
+    it('LaTeX copy of the whole fixture is exactly prose + each source once, no script/preview leak', async () => {
         const out = await copyWith('math_paste_LaTex', fixture);
         expect(out.prevented).toBe(true);
+        expect(out.plain).toBe(EXPECTED);
         for (const s of sources) expect(countOf(out.plain, s)).toBe(1);
-        expect(out.plain).not.toMatch(/MathJax|math\/tex|\[math\]/);
-        expect(out.plain).toContain('Derivatives.');
     });
 
     it('LaTeX copy of a paragraph with an unrelated tail keeps the text around the equations', async () => {
         const out = await copyWith('math_paste_LaTex', `<p>before ${fixture} after</p>`);
-        for (const s of sources) expect(countOf(out.plain, s)).toBe(1);
-        expect(out.plain).toContain('before');
-        expect(out.plain).toContain('after');
+        expect(out.plain).toBe(`before ${EXPECTED} after`);
     });
 
     it('Word copy yields OMML for every equation and no leaked source text', async () => {
@@ -181,7 +189,7 @@ describe('copy pipeline', () => {
         document.dispatchEvent(event);
         sel.removeAllRanges();
         expect(event.defaultPrevented).toBe(true);
-        expect(dt.getData('text/plain')).toContain(DISPLAY_1);
+        expect(dt.getData('text/plain')).toBe(DISPLAY_1);
     });
 
     it('selecting only the preview-free inline frame text converts exactly that equation', async () => {
@@ -198,7 +206,62 @@ describe('copy pipeline', () => {
         const dt = new FakeDataTransfer();
         document.dispatchEvent(makeCopyEvent(dt));
         sel.removeAllRanges();
-        expect(dt.getData('text/plain')).toContain(INLINE_2);
-        expect(dt.getData('text/plain').split(INLINE_2).join('')).not.toContain(INLINE_1);
+        expect(dt.getData('text/plain')).toBe(INLINE_2);
+    });
+});
+
+// --- Other MathJax 2 output processors ---
+
+describe('SVG output (SciPy docs, MathJax 2.7.1: real capture)', () => {
+    const SVG_DISPLAY = String.raw`f(x) = \frac{\exp(-x^2/2)}{\sqrt{2\pi}}`;
+
+    it('one root per equation, exact source, right isBlock, companions = script + preview', () => {
+        const ms = matches(svgFixture);
+        expect(ms).toHaveLength(2);
+        expect(ms.map(m => extractHit(m)!).map(h => [h.latex, h.isBlock])).toEqual([[SVG_DISPLAY, true], ['x', false]]);
+        expect(ms[0].root.classList.contains('MathJax_SVG_Display')).toBe(true);
+        expect(ms[1].root.classList.contains('MathJax_SVG')).toBe(true);
+        for (const m of ms) {
+            expect(m.companions.map(c => (c as Element).localName)).toEqual(['script', 'span']);
+        }
+    });
+
+    it('LaTeX copy is exact: no rendered or assistive glyph text leaks', async () => {
+        const out = await copyWith('math_paste_LaTex', svgFixture);
+        expect(out.plain.replace(/\s+/g, ' ').trim()).toBe(`${SVG_DISPLAY} for a real number x.`);
+    });
+});
+
+describe.each([
+    ['CommonHTML', 'MathJax_CHTML', 'MathJax_CHTML_Display'],
+    ['NativeMML', 'MathJax_MathML', 'MathJax_MathML_Display'],
+    ['PreviewHTML', 'MathJax_PHTML', 'MathJax_PHTML_Display'],
+    // Synthetic markup mirroring the captured SVG structure with each processor's class names.
+])('%s output (synthetic)', (_name, frameCls, displayCls) => {
+    const html = `<p>so <span class="MathJax_Preview"></span><span class="${frameCls}" id="MathJax-Element-1-Frame">GLYPHx</span>`
+        + '<script type="math/tex" id="MathJax-Element-1">x</script> then</p>'
+        + `<span class="MathJax_Preview"></span><div class="${displayCls}"><span class="${frameCls}" id="MathJax-Element-2-Frame">GLYPHy</span></div>`
+        + '<script type="math/tex; mode=display" id="MathJax-Element-2">y^2</script>';
+
+    it('one root per equation with exact source', () => {
+        const hits = matches(html).map(m => extractHit(m)!);
+        expect(hits.map(h => [h.latex, h.isBlock])).toEqual([['x', false], ['y^2', true]]);
+    });
+
+    it('LaTeX copy has no glyph leak', async () => {
+        const out = await copyWith('math_paste_LaTex', html);
+        expect(out.plain.replace(/\s+/g, ' ').trim()).toBe('so x theny^2');
+    });
+});
+
+describe('unknown frame class', () => {
+    it('is still paired by the -Frame id and replaced as one equation', async () => {
+        const html = '<p>a <span class="MathJax_Preview"></span><span class="MathJax_Future" id="MathJax-Element-4-Frame">GLYPH</span>'
+            + '<script type="math/tex" id="MathJax-Element-4">z</script> b</p>';
+        const ms = matches(html);
+        expect(ms).toHaveLength(1);
+        expect(ms[0].root.id).toBe('MathJax-Element-4-Frame');
+        expect(extractHit(ms[0])!.latex).toBe('z');
+        expect((await copyWith('math_paste_LaTex', html)).plain).toBe('a z b');
     });
 });

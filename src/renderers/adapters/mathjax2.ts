@@ -1,8 +1,10 @@
 import type { MathHit, RendererAdapter } from '../types';
 
-const SELECTOR = '.MathJax, .MathJax_Display, .MathJax_Preview, script[type^="math/tex"]';
-const FRAME = '.MathJax';
-const DISPLAY = '.MathJax_Display';
+// One frame/display class per MathJax 2 output processor: HTML-CSS, SVG,
+// CommonHTML, PreviewHTML, NativeMML.
+const FRAME = '.MathJax, .MathJax_SVG, .MathJax_CHTML, .MathJax_PHTML, .MathJax_MathML';
+const DISPLAY = '.MathJax_Display, .MathJax_SVG_Display, .MathJax_CHTML_Display, .MathJax_PHTML_Display, .MathJax_MathML_Display';
+const SELECTOR = `${FRAME}, ${DISPLAY}, .MathJax_Preview, script[type^="math/tex"]`;
 const PREVIEW = '.MathJax_Preview';
 const FRAME_SUFFIX = '-Frame';
 
@@ -33,7 +35,8 @@ function outerFrame(el: Element): Element | null {
 
 /** The frame `.MathJax` an equation root contains (or is). */
 function frameOf(root: Element): Element | null {
-    return root.matches(FRAME) ? root : root.querySelector(FRAME);
+    const isFrame = root.matches(FRAME) || root.id.endsWith(FRAME_SUFFIX);
+    return isFrame ? root : root.querySelector(`${FRAME}, [id$="${FRAME_SUFFIX}"]`);
 }
 
 /** The frame that follows a preview: its next sibling, or (after the HTML parser split a `<p>`) the next sibling of its parent. */
@@ -53,8 +56,10 @@ function rootOf(el: Element): Element | null {
     if (el.matches(PREVIEW)) return frameAfterPreview(el) ? rootOf(frameAfterPreview(el)!) : null;
     if (isScript(el)) {
         const frame = byId(el, `${el.id}${FRAME_SUFFIX}`);
-        return frame ? rootOf(frame) : el;
+        // The id pairing is authoritative, whatever class the output processor gave the frame.
+        return frame ? (frame.closest(DISPLAY) ?? outerFrame(frame) ?? frame) : el;
     }
+    if (el.closest(PREVIEW) && !el.matches(PREVIEW)) return null; // PreviewHTML renders inside the preview
     const display = el.closest(DISPLAY);
     if (display) return display;
     return outerFrame(el);
