@@ -1,0 +1,343 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { findRoots, intersectingRoots, extractHit, pairClonedRoots } from './resolve';
+import { ADAPTERS, combinedSelector } from './registry';
+import { katexAdapter } from './adapters/katex';
+import type { MathHit, RendererAdapter, RootMatch } from './types';
+import { processFromLiveDOM } from '../domUtils';
+import { katexHtmlToLatex } from '../katexHtmlToLatex';
+import {
+    makeKatexDisplay, makeKatexInline, makeChatGptStyleBlock, makeMjxDisplay,
+    KATEX_HTML_ONLY_FRAC, htmlToElement,
+} from '../testHelpers/katexFixtures';
+
+function fakeAdapter(overrides: Partial<RendererAdapter>): RendererAdapter {
+    return {
+        id: 'fake',
+        priority: 99,
+        selector: '.fake',
+        rootOf: (el) => el,
+        extract: (root) => ({
+            root, companions: [], latex: 'fake', isBlock: false,
+            fidelity: 'exact', adapter: 'fake', notes: [],
+        }),
+        ...overrides,
+    };
+}
+
+function rangeOver(node: Node): Range {
+    const r = document.createRange();
+    r.selectNodeContents(node);
+    return r;
+}
+
+beforeEach(() => {
+    document.body.innerHTML = '';
+});
+
+describe('registry', () => {
+    it('lists adapters sorted by priority, highest first', () => {
+        const priorities = ADAPTERS.map(a => a.priority);
+        expect(priorities).toEqual([...priorities].sort((a, b) => b - a));
+        expect(ADAPTERS).toContain(katexAdapter);
+    });
+
+    it('combinedSelector joins every adapter selector', () => {
+        expect(combinedSelector()).toBe('.katex-display, .katex, mjx-container');
+        expect(combinedSelector([katexAdapter, fakeAdapter({})])).toBe('.katex-display, .katex, mjx-container, .fake');
+        expect(combinedSelector([])).toBe('');
+    });
+});
+
+describe('findRoots', () => {
+    it('returns the .katex-display (not the nested .katex) as the single root', () => {
+        const el = makeKatexDisplay('x^2');
+        document.body.appendChild(el);
+        const roots = findRoots(document);
+        expect(roots).toHaveLength(1);
+        expect(roots[0].root).toBe(el);
+        expect(roots[0].adapter.id).toBe('katex');
+        expect(roots[0].companions).toEqual([]);
+    });
+
+    it('returns two equations in document order', () => {
+        const a = makeKatexInline('a');
+        const b = makeKatexDisplay('b');
+        const p = document.createElement('p');
+        p.append('text ', a, ' more');
+        document.body.append(p, b);
+        expect(findRoots(document).map(m => m.root)).toEqual([a, b]);
+    });
+
+    it('works on a detached clone scope', () => {
+        const div = document.createElement('div');
+        div.append(makeKatexInline('a'), makeChatGptStyleBlock('b'), makeMjxDisplay('c'));
+        expect(findRoots(div).map(m => m.root)).toEqual(Array.from(div.children));
+    });
+
+    it('works on a DocumentFragment scope', () => {
+        const frag = document.createDocumentFragment();
+        const el = makeKatexDisplay('a');
+        frag.appendChild(el);
+        expect(findRoots(frag).map(m => m.root)).toEqual([el]);
+    });
+
+    it('returns [] when there is no math', () => {
+        document.body.innerHTML = '<p>hello</p>';
+        expect(findRoots(document)).toEqual([]);
+        expect(findRoots(document, [])).toEqual([]);
+    });
+
+    it('a higher-priority adapter returning the same root element claims it', () => {
+        const el = makeKatexDisplay('x');
+        document.body.appendChild(el);
+        const fake = fakeAdapter({ selector: '.katex', rootOf: (e) => e.closest('.katex-display') });
+        const roots = findRoots(document, [fake, katexAdapter]);
+        expect(roots).toHaveLength(1);
+        expect(roots[0].root).toBe(el);
+        expect(roots[0].adapter).toBe(fake);
+    });
+
+    it('same-root claim does not depend on adapter list order', () => {
+        const el = makeKatexDisplay('x');
+        document.body.appendChild(el);
+        const fake = fakeAdapter({ selector: '.katex', rootOf: (e) => e.closest('.katex-display') });
+        expect(findRoots(document, [katexAdapter, fake])[0].adapter).toBe(fake);
+    });
+
+    it('a lower-priority adapter on the same root does not take it', () => {
+        const el = makeKatexDisplay('x');
+        document.body.appendChild(el);
+        const low = fakeAdapter({ priority: 10, selector: '.katex-display' });
+        expect(findRoots(document, [katexAdapter, low])[0].adapter).toBe(katexAdapter);
+    });
+
+    it('outermost root wins even when it belongs to a lower-priority adapter', () => {
+        const wrap = document.createElement('div');
+        wrap.className = 'wrap';
+        wrap.appendChild(makeKatexInline('x'));
+        document.body.appendChild(wrap);
+        const low = fakeAdapter({ priority: 10, selector: '.wrap' });
+        const roots = findRoots(document, [katexAdapter, low]);
+        expect(roots).toHaveLength(1);
+        expect(roots[0].root).toBe(wrap);
+        expect(roots[0].adapter).toBe(low);
+    });
+
+    it('a higher-priority root nested inside another root is dropped (outermost wins)', () => {
+        const el = makeKatexDisplay('x');
+        document.body.appendChild(el);
+        const inner = fakeAdapter({ selector: '.katex-mathml' });
+        const roots = findRoots(document, [inner, katexAdapter]);
+        expect(roots.map(m => m.root)).toEqual([el]);
+        expect(roots[0].adapter).toBe(katexAdapter);
+    });
+
+    it('roots are returned in document order even when an adapter claims an earlier sibling', () => {
+        const before = document.createElement('span');
+        before.className = 'preview';
+        const marker = document.createElement('span');
+        marker.className = 'fake';
+        const k = makeKatexInline('k');
+        document.body.append(k, before, marker);
+        const sibling = fakeAdapter({ rootOf: (e) => e.previousElementSibling });
+        expect(findRoots(document, [sibling, katexAdapter]).map(m => m.root)).toEqual([k, before]);
+    });
+
+    it('ignores matches whose rootOf returns null', () => {
+        document.body.innerHTML = '<span class="fake"></span>';
+        expect(findRoots(document, [fakeAdapter({ rootOf: () => null })])).toEqual([]);
+    });
+
+    it('fills companions from companionsOf', () => {
+        document.body.innerHTML = '<span class="fake"></span><script type="math/tex">x</script>';
+        const script = document.querySelector('script')!;
+        const withCompanion = fakeAdapter({ companionsOf: (root) => [root.nextElementSibling!] });
+        const roots = findRoots(document, [withCompanion]);
+        expect(roots).toHaveLength(1);
+        expect(roots[0].companions).toEqual([script]);
+    });
+
+    it('a root that is a higher-priority match\'s companion is claimed by that match', () => {
+        const owner = document.createElement('span');
+        owner.className = 'fake';
+        const k = makeKatexInline('x');
+        document.body.append(owner, k);
+        const claimer = fakeAdapter({ companionsOf: (root) => [root.nextElementSibling!] });
+        const roots = findRoots(document, [claimer, katexAdapter]);
+        expect(roots).toHaveLength(1);
+        expect(roots[0].root).toBe(owner);
+        expect(roots[0].companions).toEqual([k]);
+    });
+
+    it('skips an adapter whose selector is invalid in this browser instead of throwing', () => {
+        const el = makeKatexInline('x');
+        document.body.appendChild(el);
+        const bad = fakeAdapter({ selector: ':not-a-real-pseudo(' });
+        expect(findRoots(document, [bad, katexAdapter]).map(m => m.root)).toEqual([el]);
+    });
+});
+
+describe('intersectingRoots', () => {
+    it('returns [] for no ranges', () => {
+        document.body.appendChild(makeKatexDisplay('x'));
+        expect(intersectingRoots([])).toEqual([]);
+    });
+
+    it('returns only roots that intersect a range', () => {
+        const a = makeKatexInline('a');
+        const p = document.createElement('p');
+        p.textContent = 'gap';
+        const b = makeKatexDisplay('b');
+        document.body.append(a, p, b);
+        expect(intersectingRoots([rangeOver(b)]).map(m => m.root)).toEqual([b]);
+        expect(intersectingRoots([rangeOver(p)])).toEqual([]);
+    });
+
+    it('a range inside a nested .katex yields the outer .katex-display root', () => {
+        const el = makeKatexDisplay('x');
+        document.body.appendChild(el);
+        const roots = intersectingRoots([rangeOver(el.querySelector('.katex')!)]);
+        expect(roots.map(m => m.root)).toEqual([el]);
+    });
+
+    it('unions multiple ranges without duplicates', () => {
+        const a = makeKatexInline('a');
+        const b = makeKatexInline('b');
+        document.body.append(a, b);
+        expect(intersectingRoots([rangeOver(a), rangeOver(b), rangeOver(document.body)]).map(m => m.root)).toEqual([a, b]);
+    });
+
+    it('includes a root when only its companion intersects the range', () => {
+        document.body.innerHTML = '<span class="fake">R</span><p>gap</p><span class="comp">C</span>';
+        const root = document.querySelector('.fake')!;
+        const comp = document.querySelector('.comp')!;
+        const adapter = fakeAdapter({ companionsOf: () => [comp] });
+        const roots = intersectingRoots([rangeOver(comp)], [adapter]);
+        expect(roots).toHaveLength(1);
+        expect(roots[0].root).toBe(root);
+    });
+
+    it('skips nodes whose intersectsNode throws', () => {
+        document.body.appendChild(makeKatexInline('a'));
+        const throwing = { intersectsNode: () => { throw new Error('cross-origin'); } } as unknown as Range;
+        expect(intersectingRoots([throwing])).toEqual([]);
+    });
+
+    it('matches processFromLiveDOM for the same selection', () => {
+        const a = makeKatexInline('a^2');
+        const b = makeKatexDisplay('b');
+        const c = makeChatGptStyleBlock('c');
+        const html = htmlToElement(`<span class="katex-display">${KATEX_HTML_ONLY_FRAC}</span>`);
+        document.body.append(a, b, c, html);
+        const fmt = (latex: string, isBlock: boolean) => isBlock ? `$$${latex}$$` : `$${latex}$`;
+        const ranges = [rangeOver(document.body)];
+        const expected = processFromLiveDOM(ranges, fmt, katexHtmlToLatex);
+        const actual = intersectingRoots(ranges)
+            .map(extractHit)
+            .filter((h): h is MathHit => h !== null)
+            .map(h => fmt(h.latex, h.isBlock))
+            .join('\n');
+        expect(actual).toBe(expected);
+    });
+});
+
+describe('extractHit', () => {
+    it('delegates to the adapter', () => {
+        const el = makeKatexInline('E=mc^2');
+        document.body.appendChild(el);
+        const hit = extractHit(findRoots(document)[0]);
+        expect(hit).toMatchObject({ root: el, latex: 'E=mc^2', fidelity: 'exact', adapter: 'katex', companions: [] });
+    });
+
+    it('carries the match\'s companions onto the hit', () => {
+        document.body.innerHTML = '<span class="fake"></span><i></i>';
+        const i = document.querySelector('i')!;
+        const [m] = findRoots(document, [fakeAdapter({ companionsOf: () => [i] })]);
+        expect(extractHit(m)!.companions).toEqual([i]);
+    });
+
+    it('returns null when the adapter returns null', () => {
+        const root = document.createElement('span');
+        const m: RootMatch = { root, adapter: fakeAdapter({ extract: () => null }), companions: [] };
+        expect(extractHit(m)).toBeNull();
+    });
+
+    it('fails open (null) when the adapter throws', () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const root = document.createElement('span');
+        const m: RootMatch = { root, adapter: fakeAdapter({ extract: () => { throw new Error('boom'); } }), companions: [] };
+        expect(extractHit(m)).toBeNull();
+        warn.mockRestore();
+    });
+});
+
+describe('pairClonedRoots', () => {
+    function liveHitsFor(...els: HTMLElement[]): MathHit[] {
+        document.body.append(...els);
+        return intersectingRoots([rangeOver(document.body)]).map(extractHit) as MathHit[];
+    }
+
+    it('uses the clone\'s own exact extract when its annotation survived', () => {
+        const live = liveHitsFor(makeKatexInline('live'));
+        const clone = document.createElement('div');
+        const cloned = makeKatexInline('cloned');
+        clone.appendChild(cloned);
+        const map = pairClonedRoots(clone, live);
+        expect(map.get(cloned)).toMatchObject({ latex: 'cloned', fidelity: 'exact', root: cloned });
+    });
+
+    it('uses live hit i when the clone lost its annotation', () => {
+        const live = liveHitsFor(makeKatexInline('a'), makeKatexDisplay('b'));
+        const clone = document.createElement('div');
+        const c0 = makeKatexInline('a');
+        const c1 = makeKatexDisplay('');
+        clone.append(c0, c1);
+        const map = pairClonedRoots(clone, live);
+        expect(map.get(c0)!.latex).toBe('a');
+        expect(map.get(c1)).toBe(live[1]);
+    });
+
+    it('prefers live hit i over the clone\'s approx reconstruction', () => {
+        const live = liveHitsFor(makeKatexInline('\\frac{d}{dx}'));
+        const clone = document.createElement('div');
+        const cloned = htmlToElement(KATEX_HTML_ONLY_FRAC);
+        clone.appendChild(cloned);
+        expect(pairClonedRoots(clone, live).get(cloned)).toBe(live[0]);
+    });
+
+    it('falls back to the clone\'s own approx extract when there is no live hit i', () => {
+        const clone = document.createElement('div');
+        const cloned = htmlToElement(KATEX_HTML_ONLY_FRAC);
+        clone.appendChild(cloned);
+        const hit = pairClonedRoots(clone, []).get(cloned)!;
+        expect(hit.fidelity).toBe('approx');
+        expect(hit.latex).toBe(katexHtmlToLatex(cloned).trim());
+    });
+
+    it('omits a cloned root with nothing usable and no live hit', () => {
+        const clone = document.createElement('div');
+        const empty = document.createElement('span');
+        empty.className = 'katex';
+        clone.appendChild(empty);
+        expect(pairClonedRoots(clone, []).has(empty)).toBe(false);
+    });
+
+    it('keeps positional alignment when a live entry is null', () => {
+        const live = liveHitsFor(makeKatexInline('b'));
+        const clone = document.createElement('div');
+        const c0 = makeKatexInline('');
+        const c1 = makeKatexInline('');
+        clone.append(c0, c1);
+        const map = pairClonedRoots(clone, [null, live[0]]);
+        expect(map.has(c0)).toBe(false);
+        expect(map.get(c1)).toBe(live[0]);
+    });
+
+    it('does not mutate the clone', () => {
+        const clone = document.createElement('div');
+        clone.appendChild(makeKatexDisplay(''));
+        const before = clone.innerHTML;
+        pairClonedRoots(clone, liveHitsFor(makeKatexDisplay('x')));
+        expect(clone.innerHTML).toBe(before);
+    });
+});

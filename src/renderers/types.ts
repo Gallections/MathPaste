@@ -1,0 +1,47 @@
+/** How faithfully a hit's LaTeX reflects the author's source. */
+export type Fidelity = 'exact' | 'approx';
+
+/** One equation found on the page and what an adapter extracted from it. */
+export interface MathHit {
+    /** Outermost element of the equation (what gets replaced). */
+    root: Element;
+    /** Sibling nodes belonging to the same equation, removed alongside `root`. Always an array. */
+    companions: Node[];
+    latex: string;
+    isBlock: boolean;
+    fidelity: Fidelity;
+    /** Adapter id, for tracing and the copy report. */
+    adapter: string;
+    /** The renderer's own MathML tree, when trustworthy (Word path). Not a clone. */
+    mathml?: Element;
+    /** Human-readable caveats, e.g. `'reconstructed from rendered layout'`. */
+    notes: string[];
+}
+
+/** Knows how to find and read one math renderer's output. */
+export interface RendererAdapter {
+    id: string;
+    /** Higher wins when two adapters claim the same root. */
+    priority: number;
+    /** Discovery selector; contributes to the registry's combined selector. */
+    selector: string;
+    /** Canonical equation root for an element matched by `selector`, or null. */
+    rootOf(el: Element): Element | null;
+    /** Sibling nodes that belong to `root`'s equation but live outside it. */
+    companionsOf?(root: Element): Node[];
+    /** Removed from an unconverted root's clone (hidden duplicate content). */
+    duplicateSelector?: string;
+    /**
+     * Synchronous extraction. Must work on any element it is handed, without
+     * relying on its own `rootOf` having been applied first.
+     */
+    extract(root: Element): MathHit | null;
+}
+
+/** A discovered equation root, before extraction. */
+export interface RootMatch {
+    root: Element;
+    adapter: RendererAdapter;
+    /** Always an array (empty when the adapter has no companions). */
+    companions: Node[];
+}
