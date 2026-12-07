@@ -294,7 +294,31 @@ describe('pairClonedRoots', () => {
         clone.append(c0, c1);
         const map = pairClonedRoots(clone, live);
         expect(map.get(c0)!.latex).toBe('a');
-        expect(map.get(c1)).toBe(live[1]);
+        const hit = map.get(c1)!;
+        expect(hit).toMatchObject({ latex: 'b', isBlock: true, fidelity: 'exact', adapter: 'katex', notes: [] });
+        expect(hit.mathml).toBe(live[1].mathml);
+        expect(hit.root).toBe(c1);
+        expect(hit.companions).toEqual([]);
+    });
+
+    it('rebases a borrowed live hit onto the cloned root and companions (never live nodes)', () => {
+        document.body.innerHTML = '<span class="fake">L</span><i>live companion</i>';
+        const adapter = fakeAdapter({
+            companionsOf: (root) => [root.nextElementSibling!],
+            extract: (root) => root.textContent === 'L'
+                ? { root, companions: [], latex: 'live', isBlock: false, fidelity: 'exact', adapter: 'fake', notes: [] }
+                : null,
+        });
+        const live = intersectingRoots([rangeOver(document.body)], [adapter]).map(extractHit);
+        expect(live[0]!.root.isConnected).toBe(true);
+        const clone = document.createElement('div');
+        clone.innerHTML = '<span class="fake"></span><i>cloned companion</i>';
+        const clonedRoot = clone.querySelector('.fake')!;
+        const hit = pairClonedRoots(clone, live, [adapter]).get(clonedRoot)!;
+        expect(hit.latex).toBe('live');
+        expect(hit.root).toBe(clonedRoot);
+        expect(hit.companions).toEqual([clone.querySelector('i')]);
+        expect([hit.root, ...hit.companions].every(n => clone.contains(n))).toBe(true);
     });
 
     it('prefers live hit i over the clone\'s approx reconstruction', () => {
@@ -302,7 +326,8 @@ describe('pairClonedRoots', () => {
         const clone = document.createElement('div');
         const cloned = htmlToElement(KATEX_HTML_ONLY_FRAC);
         clone.appendChild(cloned);
-        expect(pairClonedRoots(clone, live).get(cloned)).toBe(live[0]);
+        const hit = pairClonedRoots(clone, live).get(cloned)!;
+        expect(hit).toMatchObject({ latex: '\\frac{d}{dx}', fidelity: 'exact', root: cloned, companions: [] });
     });
 
     it('falls back to the clone\'s own approx extract when there is no live hit i', () => {
@@ -330,7 +355,7 @@ describe('pairClonedRoots', () => {
         clone.append(c0, c1);
         const map = pairClonedRoots(clone, [null, live[0]]);
         expect(map.has(c0)).toBe(false);
-        expect(map.get(c1)).toBe(live[0]);
+        expect(map.get(c1)).toMatchObject({ latex: 'b', root: c1 });
     });
 
     it('does not mutate the clone', () => {

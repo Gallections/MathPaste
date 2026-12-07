@@ -48,7 +48,10 @@ function documentOrder(a: RootMatch, b: RootMatch): number {
  * same root element.
  */
 export function findRoots(scope: ParentNode, adapters: readonly RendererAdapter[] = ADAPTERS): RootMatch[] {
-    const matches = collectCandidates(scope, adapters).map(withCompanions);
+    return resolveOverlaps(collectCandidates(scope, adapters).map(withCompanions));
+}
+
+function resolveOverlaps(matches: RootMatch[]): RootMatch[] {
     return matches.filter(m => !isClaimedByOther(m, matches)).sort(documentOrder);
 }
 
@@ -60,11 +63,16 @@ function intersects(range: Range, node: Node): boolean {
     }
 }
 
-/** Live-document roots whose root or any companion intersects any of `ranges`. */
+/**
+ * Live-document roots whose root or any companion intersects any of `ranges`.
+ * Filters before resolving overlaps (cheap on large pages): anything that
+ * would claim an intersecting root contains it, so it intersects too.
+ */
 export function intersectingRoots(ranges: Range[], adapters: readonly RendererAdapter[] = ADAPTERS): RootMatch[] {
     if (ranges.length === 0) return [];
-    return findRoots(document, adapters).filter(m =>
-        [m.root, ...m.companions].some(node => ranges.some(r => intersects(r, node))));
+    const hitsRange = (m: RootMatch) =>
+        [m.root, ...m.companions].some(node => ranges.some(r => intersects(r, node)));
+    return resolveOverlaps(collectCandidates(document, adapters).map(withCompanions).filter(hitsRange));
 }
 
 /** Runs the match's adapter; a throwing adapter fails open (null) rather than breaking the copy. */
@@ -84,6 +92,8 @@ export function extractHit(m: RootMatch): MathHit | null {
  * Pairs each root in a cloned selection with a hit, positionally (both lists
  * reflect the same selection in document order). Cloned root i uses its own
  * extract when exact, else live hit i when present, else its own approx hit.
+ * A borrowed live hit is rebased onto the clone (`root`/`companions` are the
+ * cloned nodes) so callers never touch live page nodes through it.
  * `liveHits` must be index-aligned with the live roots; a null entry keeps
  * the alignment for a live root that yielded nothing. Does not mutate `clone`.
  */
@@ -95,7 +105,8 @@ export function pairClonedRoots(
     const paired = new Map<Element, MathHit>();
     findRoots(clone, adapters).forEach((m, i) => {
         const own = extractHit(m);
-        const chosen = own?.fidelity === 'exact' ? own : (liveHits[i] ?? own);
+        const live = liveHits[i];
+        const chosen = own?.fidelity === 'exact' || !live ? own : { ...live, root: m.root, companions: m.companions };
         if (chosen) paired.set(m.root, chosen);
     });
     return paired;
