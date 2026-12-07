@@ -116,6 +116,17 @@ describe('expandMacros', () => {
             ['\\frac\\R{b}', Rb, '\\frac{\\mathbb{R}}{b}'],
             ['\\mathbf\\N', N, '\\mathbf{\\mathbb N}'],
             ['\\operatorname*\\N', N, '\\operatorname*{\\mathbb N}'],
+            // Round 2: commands inside the first group keep the outer command's count.
+            ['\\frac{x^2}\\N', N, '\\frac{x^2}{\\mathbb N}'],
+            ['\\frac{a_1}\\N', N, '\\frac{a_1}{\\mathbb N}'],
+            ['\\frac{\\sqrt{x}}\\N', N, '\\frac{\\sqrt{x}}{\\mathbb N}'],
+            ['\\frac{\\frac12}\\N', N, '\\frac{\\frac12}{\\mathbb N}'],
+            ['\\overset{\\text{a}}\\N', N, '\\overset{\\text{a}}{\\mathbb N}'],
+            ['\\frac{\\frac{a^2}{b}}\\N', N, '\\frac{\\frac{a^2}{b}}{\\mathbb N}'],
+            ['x^{\\frac{a}\\N}', N, 'x^{\\frac{a}{\\mathbb N}}'],
+            ['\\frac{\\sqrt[3]{x^{2}}}\\N', N, '\\frac{\\sqrt[3]{x^{2}}}{\\mathbb N}'],
+            ['\\frac{x_{i}^{2}}{\\N}\\N', N, '\\frac{x_{i}^{2}}{\\mathbb N}\\mathbb N'],
+            ['\\sqrt[{3}]\\N', N, '\\sqrt[{3}]{\\mathbb N}'],
         ])('%s', (src, defs, expected) => {
             expect(expandMacros(src, defs).latex).toBe(expected);
         });

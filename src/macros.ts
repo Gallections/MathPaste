@@ -305,61 +305,66 @@ const ARG_COUNTS: Record<string, number> = {
     mathllap: 1, mathrlap: 1, mathclap: 1, llap: 1, rlap: 1, clap: 1,
 };
 
+/** Slot state of one brace level. */
+type SlotLevel = { pending: number; optionalOk: boolean; starOk: boolean; inOptional: boolean };
+
+const newLevel = (): SlotLevel => ({ pending: 0, optionalOk: false, starOk: false, inOptional: false });
+
 /**
- * Follows a token stream at one level and says whether each token fills an
- * argument slot: the script of `^`/`_`, or a pending argument of an
- * ARG_COUNTS command. A brace group fills one slot as a whole.
+ * Follows a token stream and says whether each token fills an argument
+ * slot: the script of `^`/`_`, or a pending argument of an ARG_COUNTS
+ * command. A brace group fills one slot as a whole. State is kept per brace
+ * level (a stack), so commands inside a group never disturb the enclosing
+ * command's remaining arguments: in `\frac{x^2}\N`, `^` acts inside the
+ * group and `\N` is still `\frac`'s second argument.
  */
 class ArgSlots {
-    private pending = 0;
-    private slotDepth = 0;
-    private depth = 0;
-    private optionalOk = false;
-    private starOk = false;
-    private inOptional = false;
+    private readonly levels: SlotLevel[] = [newLevel()];
+
+    private get top(): SlotLevel {
+        return this.levels[this.levels.length - 1];
+    }
 
     /** Feeds token `t` (`isMacro`: it is about to be expanded); true when it fills a slot. */
     see(t: Token, isMacro: boolean): boolean {
         if (t.kind === 'comment' || (t.kind === 'char' && isSpace(t.ch))) return false;
+        const level = this.top;
         if (t.kind === 'char') {
             if (t.ch === '{') {
-                if (!this.inOptional && this.depth === this.slotDepth && this.pending > 0) this.pending--;
-                this.depth++;
-                this.optionalOk = this.starOk = false;
+                if (!level.inOptional && level.pending > 0) level.pending--;
+                level.optionalOk = level.starOk = false;
+                this.levels.push(newLevel());
                 return false;
             }
             if (t.ch === '}') {
-                this.depth--;
-                if (this.depth < this.slotDepth) this.pending = 0;
+                if (this.levels.length > 1) this.levels.pop();
                 return false;
             }
-            if (this.inOptional) {
-                if (t.ch === ']' && this.depth === this.slotDepth) this.inOptional = false;
+            if (level.inOptional) {
+                if (t.ch === ']') level.inOptional = false;
                 return false;
             }
-            if (t.ch === '[' && this.optionalOk && this.depth === this.slotDepth) {
-                this.inOptional = true;
-                this.optionalOk = false;
+            if (t.ch === '[' && level.optionalOk) {
+                level.inOptional = true;
+                level.optionalOk = false;
                 return false;
             }
-            if (t.ch === '*' && this.starOk) {
-                this.starOk = false;
+            if (t.ch === '*' && level.starOk) {
+                level.starOk = false;
                 return false;
             }
-        } else if (this.inOptional) {
+        } else if (level.inOptional) {
             return false;
         }
-        const inSlot = this.depth === this.slotDepth && this.pending > 0;
-        if (inSlot) this.pending--;
-        this.optionalOk = this.starOk = false;
+        const inSlot = level.pending > 0;
+        if (inSlot) level.pending--;
+        level.optionalOk = level.starOk = false;
         if (t.kind === 'char' && (t.ch === '^' || t.ch === '_')) {
-            this.pending = 1;
-            this.slotDepth = this.depth;
+            level.pending = 1;
         } else if (t.kind === 'cs' && !isMacro && hasOwn(ARG_COUNTS, t.name)) {
-            this.pending = ARG_COUNTS[t.name];
-            this.slotDepth = this.depth;
-            this.optionalOk = t.name === 'sqrt';
-            this.starOk = t.name === 'operatorname';
+            level.pending = ARG_COUNTS[t.name];
+            level.optionalOk = t.name === 'sqrt';
+            level.starOk = t.name === 'operatorname';
         }
         return inSlot;
     }
