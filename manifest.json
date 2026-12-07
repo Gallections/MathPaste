@@ -30,6 +30,12 @@
             "js": ["src/copy.ts", "src/frontend.ts"],
             "css": ["src/style.css"],
             "run_at": "document_start"
+        },
+        {
+            "matches": ["<all_urls>"],
+            "js": ["src/mathjaxBridge.ts"],
+            "run_at": "document_start",
+            "world": "MAIN"
         }
     ],
     "action": {

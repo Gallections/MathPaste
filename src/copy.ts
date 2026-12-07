@@ -2,7 +2,7 @@ import { htmlToMarkdown } from './markdownUtils';
 import { latexToMathMLReport } from './latexToMathML';
 import { latexToAsciiMath } from './latexToAsciiMath';
 import { buildCopyReport, dispatchCopyReport, WORD_FORMAT_ID } from './copyReport';
-import { findRoots, intersectingRoots, extractHit, pairClonedRoots } from './renderers/resolve';
+import { findRoots, intersectingRoots, extractHit, pairClonedRoots, pairLiveSourcedRoots } from './renderers/resolve';
 import type { FormatFn, FormatOutput, MathHit, ReportEntry, ReportedHit, RootMatch } from './renderers/types';
 import { getStoredFormat, getStoredFunctionalityEnabled, getStoredGeneration, onFormatChange, onFunctionalityEnabledChange } from './state';
 
@@ -303,7 +303,7 @@ function setUpWordPaste(event: ClipboardEvent) {
 
     // ── Strategy 1: cloned HTML with rendered math ──
     if (htmlText) {
-        const cloned = processHTMLForWord(container);
+        const cloned = processHTMLForWord(container, selRanges);
         if (cloned.replaced > 0) {
             if (setClipboardData(event, cloned.html, cloned.text)) reportCopy(WORD_FORMAT_ID, cloned.results);
             return;
@@ -361,12 +361,16 @@ function wordFromLiveEntries(entries: (MathHit | null)[]): { html: string | null
  * each equation instead of a formatted text string — see the section
  * comment above for why that distinction matters for Word specifically.
  */
-export function processHTMLForWord(htmlBody: HTMLElement): { html: string; text: string; replaced: number; results: ReportEntry[] } {
+export function processHTMLForWord(
+    htmlBody: HTMLElement,
+    ranges: Range[] = [],
+): { html: string; text: string; replaced: number; results: ReportEntry[] } {
     const clone = htmlBody.cloneNode(true) as HTMLElement;
+    const paired = pairLiveSourcedRoots(clone, () => liveEntriesFor(ranges));
     let replaced = 0;
 
     const results = findRoots(clone).map((m): ReportEntry => {
-        const hit = extractHit(m);
+        const hit = paired.get(m.root) ?? null;
         if (!hit) {
             stripUnconverted(m);
             return unconverted();
@@ -476,7 +480,7 @@ function setUpMathPaste(event: ClipboardEvent, imgId: string | null) {
 
     // ── Strategy 1: cloned HTML with rendered math ──
     if (htmlText) {
-        const cloned = processHTML(container, formatFn);
+        const cloned = processHTML(container, formatFn, selRanges);
         if (cloned.replaced > 0) {
             if (setClipboardData(event, cloned.html, cloned.text)) reportCopy(imgId, cloned.results);
             return;
@@ -510,16 +514,20 @@ function setUpMathPaste(event: ClipboardEvent, imgId: string | null) {
  * text, and returns the result together with a count of replacements made
  * and one report entry per root. All surrounding formatting is preserved;
  * roots nothing could convert keep their visible content (stripUnconverted).
+ * `ranges` (the live selection) lets a `liveSource` adapter's cloned root
+ * borrow its live hit — MathJax's bridge answers only for live containers.
  */
 export function processHTML(
     htmlBody: HTMLElement,
     formatFn: FormatFn,
+    ranges: Range[] = [],
 ): { html: string; text: string; replaced: number; results: ReportEntry[] } {
     const clone = htmlBody.cloneNode(true) as HTMLElement;
+    const paired = pairLiveSourcedRoots(clone, () => liveEntriesFor(ranges));
     let replaced = 0;
 
     const results = findRoots(clone).map((m): ReportEntry => {
-        const hit = extractHit(m);
+        const hit = paired.get(m.root) ?? null;
         if (!hit) {
             stripUnconverted(m);
             return unconverted();

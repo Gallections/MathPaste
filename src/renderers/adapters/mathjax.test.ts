@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
 import { mathjaxAdapter } from './mathjax';
 import { katexAdapter } from './katex';
 import { wikipediaAdapter } from './wikipedia';
@@ -353,4 +353,133 @@ describe('copy pipeline', () => {
             expect(dt.getData('text/plain')).not.toContain('MJX-');
         });
     }
+});
+
+describe('MathJax 3 bridge → exact TeX (Task 14)', () => {
+    // The page's TeX for the two Jupyter Book equations (MathJax 3.2.2 keeps it
+    // only on its MathItems, read through the MAIN-world bridge).
+    const JB_TEX = ['this_{is}^{inline}', '\\int_0^\\infty \\frac{x^3}{e^x-1}\\,dx = \\frac{\\pi^4}{15}'];
+    type FakeItem = { typesetRoot: Element; math: string; display: boolean; inputJax: { name: string } };
+    type MathJaxWindow = { MathJax?: unknown };
+    let items: () => FakeItem[] = () => [];
+
+    beforeAll(async () => {
+        await import('../../mathjaxBridge');
+    });
+
+    beforeEach(() => {
+        // A getter, so the items always point at the containers currently in the DOM.
+        (window as unknown as MathJaxWindow).MathJax = {
+            startup: { document: { get math() { return items(); } } },
+            config: {},
+        };
+    });
+
+    afterEach(() => {
+        Reflect.deleteProperty(window, 'MathJax');
+        items = () => [];
+    });
+
+    /** TeX items for every mjx-container in the document, sources padded with whitespace. */
+    function texItems(sources: string[], inputJax = 'TeX'): () => FakeItem[] {
+        return () => Array.from(document.querySelectorAll('mjx-container')).map((typesetRoot, i) => ({
+            typesetRoot,
+            math: ` ${sources[i]}\n`,
+            display: typesetRoot.getAttribute('display') === 'true',
+            inputJax: { name: inputJax },
+        }));
+    }
+
+    it('Jupyter Book: exact TeX (trimmed) from the bridge, assistive <math> kept as mathml', () => {
+        items = texItems(JB_TEX);
+        const ms = matches(jupyterbook);
+        const hits = ms.map(m => extractHit(m)!);
+        expect(hits.map(h => h.latex)).toEqual(JB_TEX);
+        expect(hits.map(h => h.isBlock)).toEqual([false, true]);
+        hits.forEach((h, i) => {
+            expect(h).toMatchObject({ fidelity: 'exact', adapter: 'mathjax', notes: [] });
+            expect(h.mathml).toBe(ms[i].root.querySelector('mjx-assistive-mml math'));
+        });
+        expect(document.querySelector('[data-mathpaste-tex]')).toBeNull();
+    });
+
+    it('isBlock comes from the MathItem\'s display flag', () => {
+        const el = htmlToElement('<mjx-container><mjx-math>x</mjx-math></mjx-container>');
+        document.body.appendChild(el);
+        items = () => [{ typesetRoot: el, math: 'x', display: true, inputJax: { name: 'TeX' } }];
+        expect(mathjaxAdapter.extract(el)).toMatchObject({ latex: 'x', isBlock: true, fidelity: 'exact' });
+        expect(el.hasAttribute('data-mathpaste-tex')).toBe(false);
+    });
+
+    it('no assistive MathML → no mathml on the bridge hit', () => {
+        const el = htmlToElement('<mjx-container><mjx-math>x</mjx-math></mjx-container>');
+        document.body.appendChild(el);
+        items = () => [{ typesetRoot: el, math: 'x', display: false, inputJax: { name: 'TeX' } }];
+        expect(mathjaxAdapter.extract(el)!.mathml).toBeUndefined();
+    });
+
+    it('MathML input (OpenStax) → the bridge declines, approx from the converter', () => {
+        items = texItems(['a', 'b', 'c', 'd'], 'MathML');
+        const hits = matches(openstax).map(m => extractHit(m)!);
+        expect(hits.map(h => h.latex)).toEqual(OPENSTAX);
+        expect(hits.every(h => h.fidelity === 'approx')).toBe(true);
+    });
+
+    it('whitespace-only TeX → falls through to the converter', () => {
+        items = texItems(['  ', ' ']);
+        const hits = matches(jupyterbook).map(m => extractHit(m)!);
+        expect(hits.map(h => h.latex)).toEqual([JB_INLINE, JB_DISPLAY]);
+        expect(hits.every(h => h.fidelity === 'approx')).toBe(true);
+    });
+
+    it('a TeX annotation and data-latex still win over the bridge', () => {
+        const ann = htmlToElement('<mjx-container><mjx-assistive-mml><math><semantics><mi>x</mi>'
+            + '<annotation encoding="application/x-tex">ann</annotation></semantics></math></mjx-assistive-mml></mjx-container>');
+        const dl = htmlToElement('<mjx-container><mjx-math data-latex="dl">x</mjx-math></mjx-container>');
+        document.body.append(ann, dl);
+        items = () => [ann, dl].map(typesetRoot => ({ typesetRoot, math: 'bridge', display: false, inputJax: { name: 'TeX' } }));
+        expect(mathjaxAdapter.extract(ann)!.latex).toBe('ann');
+        expect(mathjaxAdapter.extract(dl)!.latex).toBe('dl');
+    });
+
+    describe('copy pipeline', () => {
+        afterEach(() => {
+            resetMathpasteGlobals();
+        });
+
+        it('Jupyter Book LaTeX copy: both equations exact, nothing approximated', async () => {
+            items = texItems(JB_TEX);
+            const reports: CopyReport[] = [];
+            const onReport = (e: Event) => reports.push((e as CustomEvent<CopyReport>).detail);
+            window.addEventListener('mathpaste:copy-report', onReport);
+            try {
+                const out = await copyWith('math_paste_LaTex', jupyterbook);
+                expect(out.prevented).toBe(true);
+                expect(out.plain).toContain(`$${JB_TEX[0]}$`);
+                expect(out.plain.split(JB_TEX[1]).length - 1).toBe(1);
+                expect(out.plain).not.toContain(JB_DISPLAY);
+                expect(reports).toHaveLength(1);
+                expect(reports[0]).toMatchObject({ total: 2, exact: 2, approx: 0, unconverted: 0 });
+                expect(document.querySelector('[data-mathpaste-tex]')).toBeNull();
+            } finally {
+                window.removeEventListener('mathpaste:copy-report', onReport);
+            }
+        });
+
+        it("Jupyter Book Word copy: MathJax's assistive <math>, both equations exact", async () => {
+            items = texItems(JB_TEX);
+            const reports: CopyReport[] = [];
+            const onReport = (e: Event) => reports.push((e as CustomEvent<CopyReport>).detail);
+            window.addEventListener('mathpaste:copy-report', onReport);
+            try {
+                const out = await copyWith('math_paste_Word', jupyterbook);
+                expect(out.prevented).toBe(true);
+                expect(out.html).toContain('<math');
+                expect(out.html).not.toContain('mjx-container');
+                expect(reports[0]).toMatchObject({ total: 2, exact: 2, approx: 0, unconverted: 0 });
+            } finally {
+                window.removeEventListener('mathpaste:copy-report', onReport);
+            }
+        });
+    });
 });

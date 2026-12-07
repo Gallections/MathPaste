@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { findRoots, intersectingRoots, extractHit, pairClonedRoots } from './resolve';
+import { findRoots, intersectingRoots, extractHit, pairClonedRoots, pairLiveSourcedRoots } from './resolve';
 import { ADAPTERS, combinedSelector } from './registry';
 import { katexAdapter } from './adapters/katex';
 import { mathjax2Adapter } from './adapters/mathjax2';
@@ -370,6 +370,78 @@ describe('pairClonedRoots', () => {
         const before = clone.innerHTML;
         pairClonedRoots(clone, liveHitsFor(makeKatexDisplay('x')));
         expect(clone.innerHTML).toBe(before);
+    });
+});
+
+describe('pairLiveSourcedRoots', () => {
+    const approxFake = (id: string, extra: Partial<RendererAdapter> = {}) => fakeAdapter({
+        id,
+        selector: `.${id}`,
+        extract: root => ({
+            root, companions: [], latex: `own-${id}`, isBlock: false, fidelity: 'approx', adapter: id, notes: ['n'],
+        }),
+        ...extra,
+    });
+    const liveHit = (latex: string): MathHit => ({
+        root: document.createElement('span'), companions: [], latex, isBlock: true,
+        fidelity: 'exact', adapter: 'live', notes: [],
+    });
+
+    function cloneOf(...classes: string[]): { clone: HTMLElement; roots: HTMLElement[] } {
+        const clone = document.createElement('div');
+        const roots = classes.map(c => {
+            const el = document.createElement('span');
+            el.className = c;
+            return el;
+        });
+        clone.append(...roots);
+        return { clone, roots };
+    }
+
+    it('only a liveSource adapter\'s non-exact root borrows its live hit (rebased onto the clone)', () => {
+        const plain = approxFake('plain');
+        const sourced = approxFake('sourced', { liveSource: true });
+        const { clone, roots } = cloneOf('plain', 'sourced');
+        const map = pairLiveSourcedRoots(clone, () => [liveHit('live0'), liveHit('live1')], [plain, sourced]);
+        expect(map.get(roots[0])).toMatchObject({ latex: 'own-plain', fidelity: 'approx' });
+        expect(map.get(roots[1])).toMatchObject({ latex: 'live1', fidelity: 'exact', root: roots[1], companions: [] });
+    });
+
+    it('an exact own extract is kept, and live hits are never computed', () => {
+        const exact = fakeAdapter({ id: 'ex', selector: '.ex', liveSource: true });
+        const { clone, roots } = cloneOf('ex');
+        const live = vi.fn(() => [liveHit('live')]);
+        const map = pairLiveSourcedRoots(clone, live, [exact]);
+        expect(map.get(roots[0])!.latex).toBe('fake');
+        expect(live).not.toHaveBeenCalled();
+    });
+
+    it('no liveSource roots → live hits are never computed', () => {
+        const { clone } = cloneOf('plain');
+        const live = vi.fn(() => [liveHit('live')]);
+        pairLiveSourcedRoots(clone, live, [approxFake('plain')]);
+        expect(live).not.toHaveBeenCalled();
+    });
+
+    it('live hits are computed at most once', () => {
+        const sourced = approxFake('sourced', { liveSource: true });
+        const { clone } = cloneOf('sourced', 'sourced');
+        const live = vi.fn(() => [liveHit('a'), liveHit('b')]);
+        pairLiveSourcedRoots(clone, live, [sourced]);
+        expect(live).toHaveBeenCalledTimes(1);
+    });
+
+    it('no live hit at that index → own approx hit; own null and no live → absent', () => {
+        const sourced = approxFake('sourced', { liveSource: true });
+        const nothing = fakeAdapter({ id: 'none', selector: '.none', liveSource: true, extract: () => null });
+        const { clone, roots } = cloneOf('sourced', 'none');
+        const map = pairLiveSourcedRoots(clone, () => [null], [sourced, nothing]);
+        expect(map.get(roots[0])).toMatchObject({ latex: 'own-sourced', fidelity: 'approx' });
+        expect(map.has(roots[1])).toBe(false);
+    });
+
+    it('the MathJax adapter opts in; no other registered adapter does', () => {
+        expect(ADAPTERS.filter(a => a.liveSource).map(a => a.id)).toEqual(['mathjax']);
     });
 });
 

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { FUNCTIONALITY_KEY, GENERATION_KEY } from './state';
+import manifestRaw from '../manifest.json?raw';
 
 type OnInstalledListener = (details: { reason: string }) => void | Promise<void>;
 type OnCommandListener = (command: string) => void | Promise<void>;
@@ -175,6 +176,43 @@ describe('content script re-injection', () => {
         });
     });
 
+    it('also re-injects the MAIN-world MathJax bridge (activation and navigation)', async () => {
+        const { chromeMock, listeners } = mockChrome({ 5: 'https://jupyterbook.org/' });
+        vi.stubGlobal('chrome', chromeMock);
+        await import('./background');
+
+        listeners.onActivated!({ tabId: 5 });
+        listeners.onCompleted!({ tabId: 5 });
+
+        const bridgeCall = {
+            target: { tabId: 5 },
+            files: ['src/mathjaxBridge.js'],
+            world: 'MAIN',
+        };
+        expect(chromeMock.scripting.executeScript).toHaveBeenCalledTimes(4);
+        expect(chromeMock.scripting.executeScript).toHaveBeenNthCalledWith(2, bridgeCall);
+        expect(chromeMock.scripting.executeScript).toHaveBeenNthCalledWith(4, bridgeCall);
+    });
+
+    it('injected file lists match manifest.json content_scripts (incl. the MAIN-world bridge)', async () => {
+        const manifest = JSON.parse(manifestRaw) as { content_scripts: { js: string[]; world?: string }[] };
+        const { chromeMock, listeners } = mockChrome({ 6: 'https://example.com/' });
+        vi.stubGlobal('chrome', chromeMock);
+        await import('./background');
+
+        listeners.onActivated!({ tabId: 6 });
+
+        const toJs = (f: string) => f.replace(/\.ts$/, '.js');
+        const fromManifest = manifest.content_scripts.map(cs => ({
+            files: cs.js.map(toJs),
+            world: cs.world ?? 'ISOLATED',
+        }));
+        const injected = (chromeMock.scripting.executeScript.mock.calls as unknown as [{ files: string[]; world?: string }][])
+            .map(([opts]) => ({ files: opts.files, world: opts.world ?? 'ISOLATED' }));
+        expect(injected).toEqual(fromManifest);
+        expect(fromManifest).toContainEqual({ files: ['src/mathjaxBridge.js'], world: 'MAIN' });
+    });
+
     it('skips non-injectable URLs (chrome://, about:blank, etc.)', async () => {
         const { chromeMock, listeners } = mockChrome({ 3: 'chrome://extensions/' });
         vi.stubGlobal('chrome', chromeMock);
@@ -208,7 +246,7 @@ describe('inject into already-open tabs on install/update/reload', () => {
 
             await listeners.onInstalled!({ reason });
 
-            expect(chromeMock.scripting.executeScript).toHaveBeenCalledTimes(2);
+            expect(chromeMock.scripting.executeScript).toHaveBeenCalledTimes(4);
             expect(chromeMock.scripting.executeScript).toHaveBeenCalledWith({
                 target: { tabId: 1 },
                 files: ['src/copy.js', 'src/frontend.js'],
@@ -217,6 +255,13 @@ describe('inject into already-open tabs on install/update/reload', () => {
                 target: { tabId: 2 },
                 files: ['src/copy.js', 'src/frontend.js'],
             });
+            for (const tabId of [1, 2]) {
+                expect(chromeMock.scripting.executeScript).toHaveBeenCalledWith({
+                    target: { tabId },
+                    files: ['src/mathjaxBridge.js'],
+                    world: 'MAIN',
+                });
+            }
         }
     );
 });

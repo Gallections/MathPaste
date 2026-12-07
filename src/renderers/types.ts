@@ -32,6 +32,12 @@ export interface RendererAdapter {
     /** Removed from an unconverted root's clone (hidden duplicate content). */
     duplicateSelector?: string;
     /**
+     * The exact source may be reachable only from the live page (e.g. through
+     * the MAIN-world MathJax bridge), never from a cloned selection: a cloned
+     * root whose own extract isn't exact then borrows its live counterpart's hit.
+     */
+    liveSource?: boolean;
+    /**
      * Synchronous extraction. Must work on any element it is handed, without
      * relying on its own `rootOf` having been applied first.
      */

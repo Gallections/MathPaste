@@ -102,11 +102,38 @@ export function pairClonedRoots(
     liveHits: ReadonlyArray<MathHit | null>,
     adapters: readonly RendererAdapter[] = ADAPTERS,
 ): Map<Element, MathHit> {
+    return pairRoots(clone, () => liveHits, adapters, () => true);
+}
+
+/**
+ * Like pairClonedRoots, but only roots whose adapter sets `liveSource` may
+ * borrow a live hit; every other cloned root keeps its own extract. The live
+ * hits are computed (by calling `liveHits`) only when such a root needs one.
+ */
+export function pairLiveSourcedRoots(
+    clone: ParentNode,
+    liveHits: () => ReadonlyArray<MathHit | null>,
+    adapters: readonly RendererAdapter[] = ADAPTERS,
+): Map<Element, MathHit> {
+    return pairRoots(clone, liveHits, adapters, m => m.adapter.liveSource === true);
+}
+
+function pairRoots(
+    clone: ParentNode,
+    liveHits: () => ReadonlyArray<MathHit | null>,
+    adapters: readonly RendererAdapter[],
+    mayBorrow: (m: RootMatch) => boolean,
+): Map<Element, MathHit> {
     const paired = new Map<Element, MathHit>();
+    let live: ReadonlyArray<MathHit | null> | undefined;
     findRoots(clone, adapters).forEach((m, i) => {
         const own = extractHit(m);
-        const live = liveHits[i];
-        const chosen = own?.fidelity === 'exact' || !live ? own : { ...live, root: m.root, companions: m.companions };
+        let chosen = own;
+        if (own?.fidelity !== 'exact' && mayBorrow(m)) {
+            live ??= liveHits();
+            const borrowed = live[i];
+            if (borrowed) chosen = { ...borrowed, root: m.root, companions: m.companions };
+        }
         if (chosen) paired.set(m.root, chosen);
     });
     return paired;

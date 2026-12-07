@@ -1,5 +1,6 @@
 import type { MathHit, RendererAdapter } from '../types';
 import { conversionNotes, mathmlToLatex } from '../../mathmlToLatex';
+import { queryTex } from '../../bridgeClient';
 
 const TEX_ANNOTATION = 'annotation[encoding="application/x-tex"]';
 // MathJax 4 (TeX input) keeps the original source on the top node of its
@@ -37,12 +38,14 @@ function isBlock(root: Element): boolean {
     return root.querySelector('math[display="block"]') !== null;
 }
 
-function hit(root: Element, latex: string, mathml: Element | undefined, approxNotes?: string[]): MathHit {
+function hit(
+    root: Element, latex: string, mathml: Element | undefined, approxNotes?: string[], block = isBlock(root),
+): MathHit {
     return {
         root,
         companions: [],
         latex,
-        isBlock: isBlock(root),
+        isBlock: block,
         fidelity: approxNotes ? 'approx' : 'exact',
         adapter: 'mathjax',
         ...(mathml ? { mathml } : {}),
@@ -52,7 +55,8 @@ function hit(root: Element, latex: string, mathml: Element | undefined, approxNo
 
 /**
  * MathJax 3/4 (`mjx-container`): a TeX annotation in the MathML, else the
- * top-level `data-latex` (MathJax 4, TeX input), else an approximate
+ * top-level `data-latex` (MathJax 4, TeX input), else the TeX source of the
+ * page's MathItem via the MAIN-world bridge (MathJax 3/4, TeX input), else an approximate
  * conversion of MathJax's assistive `<math>` (which stays the hit's `mathml`,
  * so Word still pastes MathJax's own tree). Anything else yields null —
  * MathJax's rendered layout is never rebuilt into LaTeX.
@@ -66,6 +70,10 @@ function extract(root: Element): MathHit | null {
     const tex = topLevelLatex(root);
     if (tex) return hit(root, tex, assistive);
 
+    const bridged = queryTex(root);
+    const source = bridged?.tex.trim();
+    if (bridged && source) return hit(root, source, assistive, undefined, bridged.display);
+
     if (!assistive) return null;
     const { latex, degraded } = mathmlToLatex(assistive);
     return latex ? hit(root, latex, assistive, conversionNotes(degraded)) : null;
@@ -76,6 +84,7 @@ export const mathjaxAdapter: RendererAdapter = {
     priority: 60,
     selector: 'mjx-container',
     duplicateSelector: 'mjx-assistive-mml',
+    liveSource: true, // queryTex answers only for connected containers
     rootOf: el => el.closest('mjx-container'),
     extract,
 };
