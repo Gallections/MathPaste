@@ -347,3 +347,13 @@ describe('hitFor', () => {
         expect(htmlToMarkdown(div, el => el === m ? fakeHit(m, 'z', false) : undefined).trim()).toBe('**bold $z$**');
     });
 });
+
+describe('htmlToMarkdown — a script that is an equation root', () => {
+    it('renders the hit of a <script> root instead of skipping it', () => {
+        const div = document.createElement('div');
+        div.innerHTML = 'a <script type="math/tex">x^2</script> b <script>var x;</script>';
+        const script = div.querySelector('script')!;
+        const hit = { root: script, companions: [], latex: 'x^2', isBlock: false, fidelity: 'exact' as const, adapter: 'mathjax2', notes: [] };
+        expect(htmlToMarkdown(div, el => (el === script ? hit : undefined))).toBe('a $x^2$ b ');
+    });
+});

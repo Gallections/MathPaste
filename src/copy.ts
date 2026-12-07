@@ -96,7 +96,9 @@ function wrappedFormat(latex: string, isBlock: boolean): FormatOutput {
     return exactText(isBlock ? `$$${latex}$$` : `$${latex}$`);
 }
 
-function latexFormat(latex: string, _isBlock: boolean): FormatOutput {
+// LaTeX and AsciiMath ignore display mode, so they take only the source
+// (still a FormatFn: a function may declare fewer parameters).
+function latexFormat(latex: string): FormatOutput {
     return exactText(latex);
 }
 
@@ -116,7 +118,7 @@ function mediawikiFormat(latex: string, isBlock: boolean): FormatOutput {
         : `<math>${latex}</math>`);
 }
 
-function asciimathFormat(latex: string, _isBlock: boolean): FormatOutput {
+function asciimathFormat(latex: string): FormatOutput {
     return latexToAsciiMath(latex);
 }
 
@@ -160,6 +162,21 @@ function dropDefinitionOnly(m: RootMatch) {
 
 const unconverted = (): ReportEntry => ({ hit: null, degraded: [] });
 
+/**
+ * Runs one equation's conversion step (finalize, format, MathML build). A
+ * throw — e.g. a converter overflowing the stack on pathological nesting —
+ * fails that equation only: null, which every caller counts as unconverted
+ * (handled and reported like any unconverted equation), never the copy.
+ */
+function guarded<T>(step: () => T): T | null {
+    try {
+        return step();
+    } catch (err) {
+        console.warn('MathPaste: an equation failed to convert', err);
+        return null;
+    }
+}
+
 // Every hit passes through one HitFinalizer per copy before it is formatted
 // (site macros expanded, unresolvable commands flagged, definition-only
 // equations dropped — see createHitFinalizer). The copy handlers create it
@@ -189,13 +206,13 @@ function formatLiveEntries(
     const texts: string[] = [];
     const results: ReportEntry[] = [];
     for (const raw of entries) {
-        const hit = finalize(raw);
+        const hit = guarded(() => finalize(raw));
         if (hit === DEFINITION_ONLY) continue;
-        if (!hit) {
+        const out = hit && guarded(() => formatFn(hit.latex, hit.isBlock));
+        if (!hit || !out) {
             results.push(unconverted());
             continue;
         }
-        const out = formatFn(hit.latex, hit.isBlock);
         texts.push(out.text);
         results.push({ hit, degraded: out.degraded });
     }
@@ -291,7 +308,7 @@ export function markdownFromCloneWithReport(
 
     const results: ReportEntry[] = [];
     for (const m of roots) {
-        const hit = finalize(paired.get(m.root) ?? null);
+        const hit = guarded(() => finalize(paired.get(m.root) ?? null));
         if (hit === DEFINITION_ONLY) {
             dropDefinitionOnly(m);
             continue;
@@ -368,7 +385,8 @@ function setUpWordPaste(event: ClipboardEvent) {
     const plain = sel?.toString() ?? "";
     if (plain && hasLatexDelimiters(plain)) {
         const { html, text, results } = processPlainTextForWord(plain);
-        if (setClipboardData(event, html, text)) reportCopy(WORD_FORMAT_ID, results);
+        // Nothing converted (every equation failed) → native copy stands; report it.
+        if (!results.some(r => r.hit) || setClipboardData(event, html, text)) reportCopy(WORD_FORMAT_ID, results);
     }
 }
 
@@ -394,16 +412,16 @@ function wordFromLiveEntries(
     let converted = 0;
     const results: ReportEntry[] = [];
     for (const raw of entries) {
-        const hit = finalize(raw);
+        const hit = guarded(() => finalize(raw));
         if (hit === DEFINITION_ONLY) continue;
-        if (!hit) {
+        const built = hit && guarded(() => buildMathMLElement(hit));
+        if (!hit || !built) {
             results.push(unconverted());
             continue;
         }
         if (converted++ > 0) container.appendChild(document.createTextNode(' '));
-        const { el, degraded } = buildMathMLElement(hit);
-        container.appendChild(el);
-        results.push({ hit, degraded });
+        container.appendChild(built.el);
+        results.push({ hit, degraded: built.degraded });
     }
     if (converted === 0) return { html: null, text: '', results };
     return { html: container.innerHTML, text: container.textContent ?? '', results };
@@ -426,20 +444,20 @@ export function processHTMLForWord(
 
     const results: ReportEntry[] = [];
     for (const m of roots) {
-        const hit = finalize(paired.get(m.root) ?? null);
+        const hit = guarded(() => finalize(paired.get(m.root) ?? null));
         if (hit === DEFINITION_ONLY) {
             dropDefinitionOnly(m);
             continue;
         }
-        if (!hit) {
+        const built = hit && guarded(() => buildMathMLElement(hit));
+        if (!hit || !built) {
             stripUnconverted(m);
             results.push(unconverted());
             continue;
         }
-        const { el, degraded } = buildMathMLElement(hit);
-        replaceHit(hit, el);
+        replaceHit(hit, built.el);
         replaced++;
-        results.push({ hit, degraded });
+        results.push({ hit, degraded: built.degraded });
     }
 
     return { html: clone.innerHTML, text: clone.textContent ?? '', replaced, results };
@@ -487,9 +505,14 @@ export function processPlainTextForWord(text: string): { html: string; text: str
         }
         const isBlock = match[1] !== undefined || match[2] !== undefined;
         const latex = (match[1] ?? match[2] ?? match[3] ?? match[4] ?? '').trim();
-        const { el, degraded } = synthesizeMathMLElement(latex, isBlock);
-        container.appendChild(el);
-        results.push({ hit: PLAIN_TEXT_SOURCE, degraded });
+        const built = guarded(() => synthesizeMathMLElement(latex, isBlock));
+        if (built) {
+            container.appendChild(built.el);
+            results.push({ hit: PLAIN_TEXT_SOURCE, degraded: built.degraded });
+        } else {
+            container.appendChild(document.createTextNode(match[0])); // kept as typed
+            results.push(unconverted());
+        }
         lastIndex = pattern.lastIndex;
     }
     if (lastIndex < text.length) {
@@ -567,7 +590,8 @@ function setUpMathPaste(event: ClipboardEvent, imgId: string | null) {
     const plainText = sel?.toString() ?? "";
     if (plainText && hasLatexDelimiters(plainText)) {
         const { text, results } = processPlainText(plainText, formatFn);
-        if (setClipboardText(event, text)) reportCopy(imgId, results);
+        // Nothing converted (every equation failed) → native copy stands; report it.
+        if (!results.some(r => r.hit) || setClipboardText(event, text)) reportCopy(imgId, results);
     }
 }
 
@@ -594,17 +618,17 @@ export function processHTML(
 
     const results: ReportEntry[] = [];
     for (const m of roots) {
-        const hit = finalize(paired.get(m.root) ?? null);
+        const hit = guarded(() => finalize(paired.get(m.root) ?? null));
         if (hit === DEFINITION_ONLY) {
             dropDefinitionOnly(m);
             continue;
         }
-        if (!hit) {
+        const out = hit && guarded(() => formatFn(hit.latex, hit.isBlock));
+        if (!hit || !out) {
             stripUnconverted(m);
             results.push(unconverted());
             continue;
         }
-        const out = formatFn(hit.latex, hit.isBlock);
         replaceHit(hit, document.createTextNode(out.text));
         replaced++;
         results.push({ hit, degraded: out.degraded });
@@ -634,9 +658,13 @@ const PLAIN_TEXT_MATH = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|(?<!\$)\$([^$\n]+
  */
 function processPlainText(text: string, formatFn: FormatFn): { text: string; results: ReportEntry[] } {
     const results: ReportEntry[] = [];
-    const out = text.replace(PLAIN_TEXT_MATH, (_m, b1?: string, b2?: string, i1?: string, i2?: string) => {
+    const out = text.replace(PLAIN_TEXT_MATH, (m, b1?: string, b2?: string, i1?: string, i2?: string) => {
         const isBlock = b1 !== undefined || b2 !== undefined;
-        const formatted = formatFn((b1 ?? b2 ?? i1 ?? i2 ?? '').trim(), isBlock);
+        const formatted = guarded(() => formatFn((b1 ?? b2 ?? i1 ?? i2 ?? '').trim(), isBlock));
+        if (!formatted) {
+            results.push(unconverted());
+            return m; // kept as typed
+        }
         results.push({ hit: PLAIN_TEXT_SOURCE, degraded: formatted.degraded });
         return formatted.text;
     });

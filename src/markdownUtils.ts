@@ -24,11 +24,13 @@ export function htmlToMarkdown(node: Node, hitFor?: HitLookup): string {
     const el = node as Element;
     const tag = el.tagName.toLowerCase();
 
-    if (tag === 'style' || tag === 'script' || tag === 'head') return '';
-
     // ── Math — intercept before recursing into children ──────────────────────
+    // Checked before the script/style skip: a cloned MathJax 2 equation can be
+    // its `<script type="math/tex">` alone, and that root's hit must render.
     const hit = hitFor?.(el);
     if (hit) return hit.isBlock ? `\n\n$$${hit.latex}$$\n\n` : `$${hit.latex}$`;
+
+    if (tag === 'style' || tag === 'script' || tag === 'head') return '';
     // Never leak raw MathML source annotations as text.
     if (tag === 'annotation') return '';
 

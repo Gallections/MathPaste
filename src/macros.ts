@@ -469,6 +469,28 @@ export function unknownCommands(latex: string, defs: MacroTable): string[] {
     return Array.from(found);
 }
 
+/**
+ * `src` without its TeX comments: each unescaped `%` through the end of its
+ * line, plus the next line's leading spaces/tabs (TeX skips those too).
+ * `\%` is an escaped percent sign and stays; `\\%` is a line break followed
+ * by a comment. Returns `src` itself when it has no comment.
+ */
+export function stripComments(src: string): string {
+    if (!src.includes('%')) return src;
+    let out = '';
+    for (let i = 0; i < src.length;) {
+        const t = tokenAt(src, i);
+        if (t.kind === 'comment') {
+            i = t.end;
+            if (src[t.end - 1] === '\n') while (src[i] === ' ' || src[i] === '\t') i++;
+            continue;
+        }
+        out += src.slice(t.start, t.end);
+        i = t.end;
+    }
+    return out;
+}
+
 /** True when `src` consists solely of macro definitions, whitespace and comments (at least one definition). */
 export function isDefinitionOnly(src: string): boolean {
     let defined = false;

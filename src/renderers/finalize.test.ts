@@ -208,6 +208,49 @@ describe('createHitFinalizer', () => {
     });
 });
 
+// Final review: TeX `%` comments in an exact source are stripped once, here,
+// so no output converter ever sees them (`a % note⏎+ b` must not come out
+// of AsciiMath as `a%n o t e+b`).
+describe('createHitFinalizer — TeX comments', () => {
+    const finalize = createHitFinalizer(() => ({}));
+    const latexOf = (src: string) => (finalize(exactHit(src)) as MathHit).latex;
+
+    it('strips a comment through its line end and the next line\'s indentation', () => {
+        expect(latexOf('a % note\n  + b')).toBe('a + b');
+        expect(latexOf('x^2 % trailing')).toBe('x^2 ');
+        expect(latexOf('\\frac{a}{b} % half\n= c')).toBe('\\frac{a}{b} = c');
+    });
+
+    it('keeps an escaped \\% and treats \\\\% (line break, then comment) as a comment', () => {
+        expect(latexOf('50\\% + 1')).toBe('50\\% + 1');
+        expect(latexOf('a \\\\% gone\nb')).toBe('a \\\\b');
+    });
+
+    it('leaves a comment-free hit as the same object', () => {
+        const plain = exactHit('x + y');
+        expect(finalize(plain)).toBe(plain);
+    });
+
+    it('an equation that is only a comment converts to nothing: unconverted', () => {
+        expect(finalize(exactHit('% just a note'))).toBeNull();
+    });
+
+    it('approx hits are left alone', () => {
+        const approx = exactHit('a % b', { fidelity: 'approx' });
+        expect(finalize(approx)).toBe(approx);
+    });
+
+    it('AsciiMath copy of a commented KaTeX source drops the comment', async () => {
+        const tex = 'a % note\n+ b';
+        const html = '<span class="katex"><span class="katex-mathml"><math><semantics><mrow><mi>a</mi></mrow>'
+            + `<annotation encoding="application/x-tex">${tex}</annotation></semantics></math></span>`
+            + '<span class="katex-html" aria-hidden="true"><span class="base">a+b</span></span></span>';
+        const out = await copyWith('math_paste_AsciiMath', html);
+        resetMathpasteGlobals();
+        expect(out.plain).toBe('a + b');
+    });
+});
+
 describe('copy pipeline with site macros', () => {
     afterEach(() => {
         resetMathpasteGlobals();

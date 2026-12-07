@@ -1,7 +1,8 @@
 import type { MathHit, RendererAdapter, RootMatch } from './types';
 import { ADAPTERS } from './registry';
 import {
-    expandMacros, fromMathJaxConfig, isDefinitionOnly, parseDefinitions, portableMacros, unknownCommands, type MacroTable,
+    expandMacros, fromMathJaxConfig, isDefinitionOnly, parseDefinitions, portableMacros, stripComments, unknownCommands,
+    type MacroTable,
 } from '../macros';
 import { queryMacros } from '../bridgeClient';
 
@@ -281,15 +282,25 @@ export type HitFinalizer = (hit: MathHit | null) => MathHit | null | typeof DEFI
  * per finalizer, so create one finalizer per copy; its shadows of standard
  * commands are settled then, once, by portableMacros (ruling R24), so a
  * command is treated the same in every hit whatever else the hit contains.
- * Null and approx hits, and hits without any command, pass through untouched.
+ * TeX `%` comments are stripped from exact hits first (a hit that is nothing
+ * but a comment becomes null: unconverted). Null and approx hits, and hits
+ * with neither a comment nor a command, pass through untouched.
  */
 export function createHitFinalizer(loadMacros: () => MacroTable = pageMacros): HitFinalizer {
     let defs: MacroTable | undefined;
-    return hit => {
-        if (!hit || hit.fidelity !== 'exact') return hit;
-        if (isDefinitionOnly(hit.latex)) return DEFINITION_ONLY;
+    return found => {
+        if (!found || found.fidelity !== 'exact') return found;
+        if (isDefinitionOnly(found.latex)) return DEFINITION_ONLY;
+        // TeX comments, stripped once here so no output converter sees them.
+        const uncommented = stripComments(found.latex);
+        if (uncommented === found.latex) return finalizeCommands(found);
+        if (uncommented.trim() === '') return null; // nothing but a comment: nothing to convert
+        return finalizeCommands({ ...found, latex: uncommented });
+    };
+
+    function finalizeCommands(hit: MathHit): MathHit {
         if (!hit.latex.includes('\\')) return hit;
         defs ??= portableMacros(loadMacros());
         return finalizeHit(hit, defs);
-    };
+    }
 }

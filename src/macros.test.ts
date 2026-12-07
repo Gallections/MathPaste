@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-    expandMacros, fromMathJaxConfig, isDefinitionOnly, parseDefinitions, portableMacros, unknownCommands, type MacroTable,
+    expandMacros, fromMathJaxConfig, isDefinitionOnly, parseDefinitions, portableMacros, stripComments, unknownCommands,
+    type MacroTable,
 } from './macros';
 
 const R: MacroTable = { R: { body: '\\mathbb{R}', nargs: 0 } };
@@ -294,5 +295,23 @@ describe('portableMacros (ruling R24: shadows of standard commands)', () => {
         const defs = fromMathJaxConfig({ Sigma: '\\unicode{x3a3}' });
         portableMacros(defs);
         expect(Object.keys(defs)).toEqual(['Sigma']);
+    });
+});
+
+describe('stripComments', () => {
+    it('removes each unescaped comment, its newline and the next line\'s indentation', () => {
+        expect(stripComments('a % one\n  b % two\n\tc')).toBe('a b c');
+        expect(stripComments('a %no newline')).toBe('a ');
+        expect(stripComments('a%\n%\nb')).toBe('ab');
+    });
+
+    it('keeps \\% and returns a comment-free source unchanged', () => {
+        const src = '50\\% of x';
+        expect(stripComments(src)).toBe(src);
+        expect(stripComments('x + y')).toBe('x + y');
+    });
+
+    it('\\\\% is a line break followed by a comment', () => {
+        expect(stripComments('a\\\\% c\nb')).toBe('a\\\\b');
     });
 });
