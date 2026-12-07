@@ -6,6 +6,8 @@ import {
     onFormatChange,
 } from "./state";
 import { ICON_X, createIconElement } from "./icons";
+import { COPY_REPORT_EVENT } from "./copyReport";
+import type { CopyReport } from "./renderers/types";
 
 // ─── Format registry ─────────────────────────────────────────────────────────
 
@@ -35,20 +37,7 @@ const FORMATS: Record<string, FormatDef> = {
 // content from outside without breaking the isolation the shadow root exists
 // to provide.
 
-const SHADOW_CSS = `
-* { box-sizing: border-box; }
-
-:host {
-    display: block;
-    position: fixed;
-    top: 100px;
-    right: 20px;
-    width: max-content;
-    z-index: 2147483647;
-    user-select: none;
-    -webkit-user-select: none;
-    font-family: 'Courier New', Consolas, 'Lucida Console', monospace;
-
+const LIGHT_TOKENS = `
     --mp-pill-bg: rgba(255,252,245,0.95);
     --mp-pill-border: rgba(210,200,185,0.60);
     --mp-pill-border-hover: rgba(180,165,145,0.80);
@@ -65,9 +54,10 @@ const SHADOW_CSS = `
     --mp-option-hover-bg: rgba(80,64,48,0.06);
     --mp-option-active-bg: rgba(80,64,48,0.05);
     --mp-name-color: rgba(80,64,48,0.85);
-}
+    --mp-amber: #D97706;
+`;
 
-:host([data-theme="dark"]) {
+const DARK_TOKENS = `
     --mp-pill-bg: rgba(32,27,22,0.92);
     --mp-pill-border: rgba(122,106,88,0.45);
     --mp-pill-border-hover: rgba(150,130,108,0.65);
@@ -84,7 +74,27 @@ const SHADOW_CSS = `
     --mp-option-hover-bg: rgba(255,245,230,0.06);
     --mp-option-active-bg: rgba(255,245,230,0.05);
     --mp-name-color: rgba(216,207,194,0.85);
-}
+    --mp-amber: #FBBF24;
+`;
+
+const SHADOW_CSS = `
+* { box-sizing: border-box; }
+
+:host {
+    display: block;
+    position: fixed;
+    top: 100px;
+    right: 20px;
+    width: max-content;
+    z-index: 2147483647;
+    user-select: none;
+    -webkit-user-select: none;
+    font-family: 'Courier New', Consolas, 'Lucida Console', monospace;
+
+${LIGHT_TOKENS}}
+
+:host([data-theme="dark"]) {
+${DARK_TOKENS}}
 
 #toggle-math-paste {
     display: inline-flex;
@@ -109,6 +119,38 @@ const SHADOW_CSS = `
 #toggle-math-paste:hover {
     border-color: var(--mp-pill-border-hover);
     box-shadow: var(--mp-pill-shadow-hover);
+}
+
+#toggle-math-paste.mp-warn {
+    max-width: 320px;
+    border-radius: 16px;
+}
+
+#toggle-math-paste.mp-warn .mp-dot {
+    background: var(--mp-amber);
+    box-shadow: 0 0 6px var(--mp-amber);
+}
+
+#mp-msg {
+    display: inline-flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1 1 0;
+}
+
+#mp-msg #mp-label,
+#mp-msg #mp-note {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#mp-note {
+    font-size: 9px;
+    font-weight: 400;
+    letter-spacing: 0.02em;
+    color: var(--mp-text-muted);
 }
 
 #mp-logo {
@@ -260,6 +302,12 @@ let isActiveContent = false;
 let observer: MutationObserver | null = null;
 let hideTimer: ReturnType<typeof setTimeout> | null = null;
 let shadowRoot: ShadowRoot | null = null;
+let currentFormatId: string | null = null;
+let warnTimer: ReturnType<typeof setTimeout> | null = null;
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+
+const WARNING_MS = 4000;
+const TOAST_HOST_ID = "mathpaste-toast";
 
 // ─── Auto-start ──────────────────────────────────────────────────────────────
 // The UI toggle and format selection are shared across every tab via
@@ -315,6 +363,14 @@ async function initForCurrentGeneration() {
     // now invalidated, so it would silently stop working if left in place.
     document.getElementById("toggle-options-container")?.remove();
 
+    // Drop the previous generation's report listener (same pattern as
+    // copy.ts's copy listener) so re-injection never stacks them.
+    if (typeof win.__mathpasteReportListener === "function") {
+        window.removeEventListener(COPY_REPORT_EVENT, win.__mathpasteReportListener);
+    }
+    win.__mathpasteReportListener = (e: Event) => handleCopyReport((e as CustomEvent<CopyReport>).detail);
+    window.addEventListener(COPY_REPORT_EVENT, win.__mathpasteReportListener);
+
     if (document.readyState === "loading") {
         document.addEventListener("DOMContentLoaded", autoStart);
     } else {
@@ -332,6 +388,7 @@ async function initForCurrentGeneration() {
         } else {
             document.getElementById("toggle-options-container")?.remove();
             shadowRoot = null;
+            clearWarning();
             observer?.disconnect();
             observer = null;
         }
@@ -408,8 +465,21 @@ function buildToggle(): HTMLElement {
     label.textContent = "–";
 
     pill.appendChild(logo);
+    // Live region: announces the copy warning (pill.mp-warn) politely.
+    const msg = document.createElement("span");
+    msg.id = "mp-msg";
+    msg.setAttribute("role", "status");
+    msg.setAttribute("aria-live", "polite");
+
+    const note = document.createElement("span");
+    note.id = "mp-note";
+    note.hidden = true;
+
+    msg.appendChild(label);
+    msg.appendChild(note);
+
     pill.appendChild(dot);
-    pill.appendChild(label);
+    pill.appendChild(msg);
     return pill;
 }
 
@@ -496,7 +566,10 @@ function applyFormat(formatId: string, persist = true) {
         dot.style.setProperty("--mp-dot-color", fmt.color);
         dot.style.setProperty("--mp-dot-shadow", `0 0 6px ${fmt.color}88`);
     }
-    if (label) { label.textContent = fmt.abbr; }
+    currentFormatId = formatId;
+    // While a warning is showing the label belongs to it; the warning's
+    // expiry re-applies this format's abbr.
+    if (label && !warnTimer) { label.textContent = fmt.abbr; }
 
     for (const row of shadowRoot.querySelectorAll<HTMLElement>(".option-math-paste")) {
         const active = row.dataset.formatId === formatId;
@@ -507,6 +580,135 @@ function applyFormat(formatId: string, persist = true) {
     if (persist) {
         setStoredFormat(formatId);
     }
+}
+
+// ─── Copy report acknowledgement ─────────────────────────────────────────────
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** One-line summary of a copy, or null when every equation converted exactly. */
+export function formatReportMessage(r: CopyReport): string | null {
+    const parts: string[] = [];
+    if (r.approx > 0) parts.push(`${r.approx} of ${r.total} equations approximated`);
+    if (r.unconverted > 0) parts.push(`${plural(r.unconverted, "equation")} not converted — copied as shown`);
+    return parts.length ? parts.join(" · ") : null;
+}
+
+function handleCopyReport(r: CopyReport) {
+    const message = formatReportMessage(r);
+    if (!message) return;
+    const note = r.notes[0] ?? null;
+
+    const host = document.getElementById("toggle-options-container");
+    const pillVisible = !!host && host.style.display !== "none" && !!shadowRoot && shadowRoot.host === host;
+    if (pillVisible) showPillWarning(message, note);
+    else showToast(message, note);
+}
+
+function clearWarning() {
+    if (warnTimer) { clearTimeout(warnTimer); warnTimer = null; }
+}
+
+function showPillWarning(message: string, note: string | null) {
+    const root = shadowRoot;
+    if (!root) return;
+    const pill  = root.getElementById("toggle-math-paste");
+    const label = root.getElementById("mp-label");
+    const noteEl = root.getElementById("mp-note");
+    if (!pill || !label || !noteEl) return;
+
+    clearWarning();
+    pill.classList.add("mp-warn");
+    label.textContent = message;
+    noteEl.textContent = note ?? "";
+    noteEl.hidden = !note;
+
+    warnTimer = setTimeout(() => {
+        warnTimer = null;
+        pill.classList.remove("mp-warn");
+        noteEl.textContent = "";
+        noteEl.hidden = true;
+        if (currentFormatId && FORMATS[currentFormatId]) {
+            label.textContent = FORMATS[currentFormatId].abbr;
+        } else {
+            label.textContent = "–";
+        }
+    }, WARNING_MS);
+}
+
+const TOAST_CSS = `
+* { box-sizing: border-box; }
+:host {
+    display: block;
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    max-width: 340px;
+    z-index: 2147483647;
+    font-family: 'Courier New', Consolas, 'Lucida Console', monospace;
+${LIGHT_TOKENS}}
+:host([data-theme="dark"]) {
+${DARK_TOKENS}}
+#mp-toast {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 9px 14px;
+    border-radius: 12px;
+    background: var(--mp-pill-bg);
+    border: 1px solid var(--mp-pill-border);
+    box-shadow: var(--mp-pill-shadow);
+    color: var(--mp-text);
+    font-size: 11px;
+    font-weight: 700;
+}
+#mp-toast .mp-dot { margin-top: 3px; background: var(--mp-amber); box-shadow: 0 0 6px var(--mp-amber); }
+#mp-toast-msg { display: flex; flex-direction: column; min-width: 0; }
+#mp-toast-msg span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#mp-toast-note { font-size: 9px; font-weight: 400; color: var(--mp-text-muted); }
+`;
+
+function showToast(message: string, note: string | null) {
+    if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
+    document.getElementById(TOAST_HOST_ID)?.remove();
+
+    const host = document.createElement("div");
+    host.id = TOAST_HOST_ID;
+    const root = host.attachShadow({ mode: "open" });
+
+    const style = document.createElement("style");
+    style.textContent = TOAST_CSS;
+
+    const box = document.createElement("div");
+    box.id = "mp-toast";
+    const dot = document.createElement("span");
+    dot.className = "mp-dot";
+    const msg = document.createElement("div");
+    msg.id = "mp-toast-msg";
+    msg.setAttribute("role", "status");
+    msg.setAttribute("aria-live", "polite");
+    const line = document.createElement("span");
+    line.textContent = message;
+    msg.appendChild(line);
+    if (note) {
+        const n = document.createElement("span");
+        n.id = "mp-toast-note";
+        n.textContent = note;
+        msg.appendChild(n);
+    }
+    box.appendChild(dot);
+    box.appendChild(msg);
+    root.appendChild(style);
+    root.appendChild(box);
+    document.body.appendChild(host);
+
+    // Same theme resolution as applyPillTheme.
+    getStoredTheme().then((t) => { host.dataset.theme = resolveTheme(t); });
+
+    toastTimer = setTimeout(() => {
+        toastTimer = null;
+        host.remove();
+    }, WARNING_MS);
 }
 
 // ─── Hover ───────────────────────────────────────────────────────────────────
