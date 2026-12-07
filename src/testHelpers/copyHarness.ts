@@ -29,24 +29,44 @@ export function mockChromeWithFormat(formatId: string) {
     };
 }
 
+const MATHPASTE_GLOBALS = ['__mathpasteGeneration', '__mathpasteListener', '__mathpasteCurrentFormat',
+                           '__mathpasteIsActive', '__mathpasteOptionToFunction'] as const;
+
+type MathpasteWindow = Window & Partial<Record<(typeof MATHPASTE_GLOBALS)[number], unknown>>;
+
 export function resetMathpasteGlobals() {
     document.body.innerHTML = '';
-    for (const key of ['__mathpasteGeneration', '__mathpasteListener', '__mathpasteCurrentFormat',
-                        '__mathpasteIsActive', '__mathpasteOptionToFunction']) {
-        delete (window as any)[key];
+    const win = window as MathpasteWindow;
+    // Detach the previous load's listener so stale listeners don't accumulate
+    // across loads (copy.ts registers in the capture phase; older versions
+    // used bubble — remove both).
+    const listener = win.__mathpasteListener;
+    if (typeof listener === 'function') {
+        document.removeEventListener('copy', listener as EventListener, { capture: true });
+        document.removeEventListener('copy', listener as EventListener);
+    }
+    for (const key of MATHPASTE_GLOBALS) {
+        delete win[key];
     }
 }
 
 export async function loadCopyAndWaitForListener(formatId: string) {
     const addSpy = vi.spyOn(document, 'addEventListener');
-    vi.resetModules();
-    vi.stubGlobal('chrome', mockChromeWithFormat(formatId));
-    const mod = await import('../copy');
-    for (let i = 0; i < 50 && !addSpy.mock.calls.some(c => c[0] === 'copy'); i++) {
-        await new Promise(r => setTimeout(r, 0));
+    try {
+        vi.resetModules();
+        vi.stubGlobal('chrome', mockChromeWithFormat(formatId));
+        const mod = await import('../copy');
+        const registered = () => addSpy.mock.calls.some(c => c[0] === 'copy');
+        for (let i = 0; i < 50 && !registered(); i++) {
+            await new Promise(r => setTimeout(r, 0));
+        }
+        if (!registered()) {
+            throw new Error(`copyHarness: copy.ts never registered its "copy" listener (format ${formatId})`);
+        }
+        return mod;
+    } finally {
+        addSpy.mockRestore();
     }
-    addSpy.mockRestore();
-    return mod;
 }
 
 /**
