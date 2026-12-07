@@ -80,7 +80,7 @@ const SYMBOLS: Record<string, string> = {
     doteq: 'eq.dot', coloneqq: 'colon.eq', approxeq: 'approx.eq',
     leqslant: 'lt.eq.slant', geqslant: 'gt.eq.slant', lesssim: 'lt.tilde', gtrsim: 'gt.tilde',
     nleq: 'lt.eq.not', ngeq: 'gt.eq.not', nless: 'lt.not', ngtr: 'gt.not', nsim: 'tilde.not',
-    triangleleft: 'lt.tri', triangleright: 'gt.tri', lhd: 'lt.tri', rhd: 'gt.tri',
+    triangleleft: 'lt.tri', triangleright: 'gt.tri', lhd: 'lt.tri', rhd: 'gt.tri', triangleq: 'eq.delta',
     // Arrows
     to: '->', rightarrow: '->', gets: 'arrow.l', leftarrow: 'arrow.l', leftrightarrow: 'arrow.l.r',
     Rightarrow: 'arrow.r.double', Leftarrow: 'arrow.l.double', Leftrightarrow: 'arrow.l.r.double',
@@ -153,8 +153,11 @@ const SILENT_DROP_WITH_ARG = new Set(words('hspace hskip kern mkern mskip mspace
 
 /** Commands that wrap their argument in a one-argument Typst function. */
 const WRAPPERS: Record<string, string> = {
-    mathbf: 'bold', boldsymbol: 'bold', bm: 'bold', mathit: 'italic',
-    mathcal: 'cal', mathscr: 'scr', mathfrak: 'frak', mathsf: 'sans', mathtt: 'mono',
+    // Ruling R25: \mathbf / \mathsf are upright in LaTeX, but Typst's bold/sans
+    // keep single letters italic, so they are wrapped in upright(…).
+    // \boldsymbol / \bm are bold italic, which is Typst's bold as is.
+    mathbf: 'upright(bold', mathsf: 'upright(sans', boldsymbol: 'bold', bm: 'bold', mathit: 'italic',
+    mathcal: 'cal', mathscr: 'scr', mathfrak: 'frak', mathtt: 'mono',
     hat: 'hat', widehat: 'hat', tilde: 'tilde', widetilde: 'tilde', bar: 'macron',
     overline: 'overline', underline: 'underline',
     vec: 'arrow', overrightarrow: 'arrow', overleftarrow: 'arrow.l', overleftrightarrow: 'arrow.l.r',
@@ -172,6 +175,31 @@ const TEXT_COMMANDS: Record<string, string | null> = {
     textbf: 'bold', textit: 'italic', emph: 'italic', textsf: 'sans', texttt: 'mono',
 };
 
+/** Text-mode accent commands → combining character (composed with NFC). */
+const TEXT_ACCENTS: Record<string, string> = {
+    "'": '́', '`': '̀', '^': '̂', '"': '̈', '~': '̃', '=': '̄',
+    '.': '̇', u: '̆', v: '̌', H: '̋', c: '̧', r: '̊',
+};
+
+/** Text-mode symbol commands. `\i` / `\j` are the dotless letters accents sit on. */
+const TEXT_SYMBOLS: Record<string, string> = { i: 'ı', j: 'ȷ', textbackslash: '\\', ss: 'ß', o: 'ø', O: 'Ø', ae: 'æ', AE: 'Æ' };
+
+/**
+ * The letter a text accent applies to, starting at `tokens[j]`: a `{…}` group
+ * or the next character. A dotless `\i` / `\j` under an accent is the
+ * ordinary letter. `end` is the index after what was consumed.
+ */
+function accentBase(tokens: Token[], j: number): { base: string; end: number } {
+    while (tokens[j]?.type === 'char' && /\s/.test(tokens[j].value)) j++;
+    const read = (t: Token) => (t.type === 'cmd' ? ({ i: 'i', j: 'j' } as Record<string, string>)[t.value] ?? '' : t.value);
+    const t = tokens[j];
+    if (!t) return { base: '', end: j };
+    if (t.type !== 'lbrace') return { base: t.type === 'rbrace' ? '' : read(t), end: t.type === 'rbrace' ? j : j + 1 };
+    let base = '';
+    for (j++; j < tokens.length && tokens[j].type !== 'rbrace'; j++) base += read(tokens[j]);
+    return { base, end: j + 1 };
+}
+
 const CLASSES: Record<string, string> = {
     mathbin: 'binary', mathrel: 'relation', mathopen: 'opening', mathclose: 'closing',
     mathpunct: 'punctuation', mathord: 'normal',
@@ -187,7 +215,7 @@ const NEGATED: Record<string, string> = {
 };
 
 const MATRIX_DELIMS: Record<string, string> = {
-    pmatrix: '"("', bmatrix: '"["', Bmatrix: '"{"', vmatrix: '"|"', Vmatrix: '"||"',
+    pmatrix: '"("', bmatrix: '"["', Bmatrix: '"{"', vmatrix: '"|"', Vmatrix: '"‖"',
     matrix: '#none', smallmatrix: '#none', array: '#none', subarray: '#none',
 };
 
@@ -600,7 +628,11 @@ class Parser {
                 return '';
         }
 
-        if (name in WRAPPERS) return `${WRAPPERS[name]}(${this.callArgument()})`;
+        if (name in WRAPPERS) {
+            const wrapper = WRAPPERS[name];
+            const closing = ')'.repeat(wrapper.split('(').length);
+            return `${wrapper}(${this.callArgument()}${closing}`;
+        }
         if (name in TEXT_COMMANDS) {
             const wrapper = TEXT_COMMANDS[name];
             const text = this.textGroup();
@@ -622,10 +654,11 @@ class Parser {
             return '';
         }
 
-        // Unknown: emitted as its bare name (letters) and reported. A following
-        // braced argument is left in the stream and converts as a plain group.
+        // Unknown (ruling R26): emitted as a Typst string so the paste still
+        // compiles (a bare `foo` is an unknown variable), and reported. A
+        // following braced argument is left in the stream and converts as a group.
         this.degraded.add(`\\${name}`);
-        return /^[a-zA-Z]+$/.test(name) ? name : '';
+        return /^[a-zA-Z]+$/.test(name) ? quote(name) : '';
     }
 
     /** `\mathbb{R}` → `RR`; anything else → `bb(…)`. */
@@ -651,29 +684,42 @@ class Parser {
         return `upright(${this.callArgument()})`;
     }
 
-    /** `\operatorname{f}` → `op("f")`; the starred form takes limits. */
+    /**
+     * `\operatorname{f}` → `op("f")`; the starred form takes limits. Only a
+     * name of letters (and spacing) becomes a string; anything with other
+     * commands in it (`\mathrm{sgn}`, `\mathbb{E}`) converts as math: `op(EE)`.
+     */
     private operatorName(): string {
         let limits = false;
         if (this.peek()?.type === 'char' && this.peek()!.value === '*') {
             this.next();
             limits = true;
         }
-        const raw = this.readGroupTokens().map(t => {
-            if (t.type !== 'cmd') return t.value;
-            if (t.value in SPACING) return ' ';
-            return t.value;
-        }).join('').replace(/\s+/g, ' ').trim();
-        return `op(${quote(raw)}${limits ? ', limits: #true' : ''})`;
+        const options = limits ? ', limits: #true' : '';
+        const save = this.pos;
+        const tokens = this.readGroupTokens();
+        const plain = tokens.every(t => (t.type === 'char' && /^[\p{L}\s]$/u.test(t.value))
+            || (t.type === 'cmd' && t.value in SPACING));
+        if (!plain) {
+            this.pos = save;
+            return `op(${this.callArgument()}${options})`;
+        }
+        const raw = tokens.map(t => (t.type === 'cmd' ? ' ' : t.value)).join('').replace(/\s+/g, ' ').trim();
+        return `op(${quote(raw)}${options})`;
     }
 
-    /** `\text{…}` → a quoted string; inline `$…$` inside it converts as math. */
+    /**
+     * `\text{…}` → a quoted string. Inline `$…$` inside it converts as math;
+     * text accents (`\'e`, `\c{c}`) become the accented Unicode character.
+     */
     private textGroup(): string {
         const tokens = this.readGroupTokens();
         const pieces: string[] = [];
         let text = '';
         let math: Token[] | null = null;
         const flushText = () => { if (text) pieces.push(quote(text)); text = ''; };
-        for (const t of tokens) {
+        for (let i = 0; i < tokens.length; i++) {
+            const t = tokens[i];
             if (t.type === 'char' && t.value === '$') {
                 if (math) { pieces.push(this.sub(math)); math = null; }
                 else { flushText(); math = []; }
@@ -682,9 +728,14 @@ class Parser {
             if (math) { math.push(t); continue; }
             if (t.type === 'lbrace' || t.type === 'rbrace') continue;
             if (t.type === 'cmd') {
-                if (/^[\s,;:]$/.test(t.value) || t.value === 'quad' || t.value === 'qquad') text += ' ';
+                if (t.value in TEXT_ACCENTS) {
+                    const { base, end } = accentBase(tokens, i + 1);
+                    if (base) text += (base + TEXT_ACCENTS[t.value]).normalize('NFC');
+                    else this.degraded.add(`\\${t.value}`);
+                    i = end - 1;
+                } else if (t.value in TEXT_SYMBOLS) text += TEXT_SYMBOLS[t.value];
+                else if (/^[\s,;:]$/.test(t.value) || t.value === 'quad' || t.value === 'qquad') text += ' ';
                 else if (!/^[a-zA-Z]+$/.test(t.value)) text += t.value;
-                else if (t.value === 'textbackslash') text += '\\';
                 else this.degraded.add(`\\${t.value}`);
                 continue;
             }
@@ -721,7 +772,7 @@ class Parser {
         if (t.type === 'cmd') {
             if (t.value in SYMBOLS) return SYMBOLS[t.value];
             this.degraded.add(`\\${t.value}`);
-            return /^[a-zA-Z]+$/.test(t.value) ? t.value : '';
+            return /^[a-zA-Z]+$/.test(t.value) ? quote(t.value) : '';
         }
         return '';
     }
@@ -765,17 +816,32 @@ class Parser {
         const cases = CASES_ENVS[name];
         const callLike = delim !== undefined || cases !== undefined;
         if (!callLike && !ALIGNED_ENVS.has(name)) this.degraded.add(`\\begin{${name}}`);
-        if (spec.includes('|')) this.degraded.add(`\\begin{${name}}`);
+        const align = spec ? this.columnAlign(name, spec) : '';
 
         const rows = callLike ? this.inArg(() => this.readRows()) : this.readRows();
         if (delim !== undefined) {
             const body = rows.map(r => r.map(c => callArg(c)).join(', ')).join('; ');
-            return `mat(delim: ${delim}${body ? `, ${body}` : ''})`;
+            return `mat(delim: ${delim}${align}${body ? `, ${body}` : ''})`;
         }
         if (cases !== undefined) {
             return `cases(${cases}${rows.map(r => balance(joinCells(r))).join(', ')})`;
         }
         return rows.map(joinCells).join(' \\ ');
+    }
+
+    /**
+     * An `array` column spec as a `mat` option. Typst's `mat` has one
+     * alignment for all columns: uniform `l` / `r` → `, align: left|right`,
+     * uniform `c` → '' (the default). Mixed columns, rules (`|`) or anything
+     * else (`p{…}`, `@{…}`) cannot be expressed and are reported.
+     */
+    private columnAlign(name: string, spec: string): string {
+        const cols = spec.replace(/\s+/g, '');
+        if (/^(l+|c+|r+)$/.test(cols)) {
+            return cols[0] === 'l' ? ', align: left' : cols[0] === 'r' ? ', align: right' : '';
+        }
+        this.degraded.add(`\\begin{${name}}`);
+        return '';
     }
 
     /** Rows of cells up to the matching `\end{…}` (consumed). Trailing empty rows are dropped. */

@@ -17,7 +17,8 @@ describe('latexToTypst — pinned rules (Task 17 brief)', () => {
     it('multi-token superscript is parenthesised', () => exact('x^{ab}', 'x^(a b)'));
     it('greek', () => exact('\\alpha', 'alpha'));
     it('\\mathbb{R}', () => exact('\\mathbb{R}', 'RR'));
-    it('\\mathbf', () => exact('\\mathbf{v}', 'bold(v)'));
+    // Ruling R25: \mathbf is upright bold (Typst's bold keeps letters italic).
+    it('\\mathbf', () => exact('\\mathbf{v}', 'upright(bold(v))'));
     it('\\text', () => exact('\\text{if}', '"if"'));
     it('sum with limits', () => exact('\\sum_{i=1}^{n}', 'sum_(i=1)^n'));
     it('\\int', () => exact('\\int', 'integral'));
@@ -32,8 +33,9 @@ describe('latexToTypst — pinned rules (Task 17 brief)', () => {
     it('pmatrix', () => exact('\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}', 'mat(delim: "(", a, b; c, d)'));
     it('aligned keeps & and maps \\\\ to \\', () =>
         exact('\\begin{aligned}a&=b\\\\c&=d\\end{aligned}', 'a &=b \\ c &=d'));
-    it('unknown command: bare name, reported', () => {
-        expect(latexToTypst('\\foo x')).toEqual({ text: 'foo x', degraded: ['\\foo'] });
+    // Ruling R26: a Typst string (not a bare name) so the paste still compiles.
+    it('unknown command: quoted name, reported', () => {
+        expect(latexToTypst('\\foo x')).toEqual({ text: '"foo" x', degraded: ['\\foo'] });
     });
 });
 
@@ -185,7 +187,7 @@ describe('latexToTypst — structure', () => {
         exact('\\mathrm{Var}', 'upright("Var")');
         exact('\\mathcal{O}', 'cal(O)');
         exact('\\mathfrak{g}', 'frak(g)');
-        exact('\\mathsf{A}', 'sans(A)');
+        exact('\\mathsf{A}', 'upright(sans(A))');
         exact('\\mathtt{x}', 'mono(x)');
         exact('\\mathit{x}', 'italic(x)');
         exact('\\boldsymbol{\\mu}', 'bold(mu)');
@@ -263,7 +265,7 @@ describe('latexToTypst — environments', () => {
     it('matrix delimiters', () => {
         exact('\\begin{bmatrix}1&0\\\\0&1\\end{bmatrix}', 'mat(delim: "[", 1, 0; 0, 1)');
         exact('\\begin{vmatrix}a&b\\\\c&d\\end{vmatrix}', 'mat(delim: "|", a, b; c, d)');
-        exact('\\begin{Vmatrix}a\\end{Vmatrix}', 'mat(delim: "||", a)');
+        exact('\\begin{Vmatrix}a\\end{Vmatrix}', 'mat(delim: "‖", a)');
         exact('\\begin{Bmatrix}a\\end{Bmatrix}', 'mat(delim: "{", a)');
         exact('\\begin{matrix}a&b\\end{matrix}', 'mat(delim: #none, a, b)');
     });
@@ -291,6 +293,19 @@ describe('latexToTypst — environments', () => {
         exact('\\begin{array}{cc}a&b\\\\c&d\\end{array}', 'mat(delim: #none, a, b; c, d)');
     });
 
+    it('array with a uniform l or r column spec aligns the matrix', () => {
+        exact('\\begin{array}{ll}a&b\\end{array}', 'mat(delim: #none, align: left, a, b)');
+        exact('\\begin{array}{rr}a&b\\end{array}', 'mat(delim: #none, align: right, a, b)');
+        exact('\\begin{array}{ c c }a&b\\end{array}', 'mat(delim: #none, a, b)');
+    });
+
+    it('array with mixed or non-l/c/r column alignment is reported', () => {
+        expect(latexToTypst('\\begin{array}{lc}a&b\\end{array}')).toEqual({
+            text: 'mat(delim: #none, a, b)', degraded: ['\\begin{array}'],
+        });
+        expect(latexToTypst('\\begin{array}{p{2cm}c}a&b\\end{array}').degraded).toEqual(['\\begin{array}']);
+    });
+
     it('array with vertical rules is reported', () => {
         expect(latexToTypst('\\begin{array}{c|c}a&b\\end{array}')).toEqual({
             text: 'mat(delim: #none, a, b)', degraded: ['\\begin{array}'],
@@ -314,7 +329,32 @@ describe('latexToTypst — degradation', () => {
     });
 
     it('unknown command with a braced argument keeps the argument', () => {
-        expect(latexToTypst('\\foo{x}')).toEqual({ text: 'foo x', degraded: ['\\foo'] });
+        expect(latexToTypst('\\foo{x}')).toEqual({ text: '"foo" x', degraded: ['\\foo'] });
+    });
+
+    it('unknown delimiter after \\left is quoted and reported', () => {
+        expect(latexToTypst('\\left\\foo x \\right)')).toEqual({ text: 'lr("foo" x \\))', degraded: ['\\foo'] });
+    });
+
+    it('\\operatorname with a nested command converts its argument', () => {
+        exact('\\operatorname{\\mathrm{sgn}}(x)', 'op(upright("sgn")) (x)');
+        exact('\\operatorname{\\mathbb{E}}[X]', 'op(EE) [X]');
+        exact('\\operatorname{arg\\,max}', 'op("arg max")');
+        exact('\\operatorname*{\\mathcal{L}}_x', 'op(cal(L), limits: #true)_x');
+    });
+
+    it('\\triangleq', () => exact('a\\triangleq b', 'a eq.delta b'));
+
+    it('text-mode accents become Unicode characters', () => {
+        exact("\\text{caf\\'e}", '"café"');
+        exact('\\text{na\\"{i}ve \\`a \\^o \\~n \\c{c} \\v{s} \\={a} \\u{g} \\H{o} \\r{a} \\.{z}}',
+            '"naïve à ô ñ ç š ā ğ ő å ż"');
+        exact("\\text{\\'{\\i}}", '"í"');
+    });
+
+    it('unknown text-mode commands are reported', () => {
+        expect(latexToTypst('\\text{\\weird x}')).toEqual({ text: '" x"', degraded: ['\\weird'] });
+        expect(latexToTypst('\\text{\\k{a}}').degraded).toEqual(['\\k']);
     });
 
     it('commands Typst cannot express are reported', () => {

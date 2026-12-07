@@ -1002,7 +1002,7 @@ describe('copy report', () => {
         harness.resetMathpasteGlobals();
         await harness.loadCopyAndWaitForListener('math_paste_Typst');
         const plain = copyPlainText('Let $a_1$ and $$\\frac{a}{b}$$ then \\(\\alpha\\) or \\[x^{ab}\\] and \\(\\foo\\).');
-        expect(plain).toBe('Let $a_1$ and $ frac(a, b) $ then $alpha$ or $ x^(a b) $ and $foo$.');
+        expect(plain).toBe('Let $a_1$ and $ frac(a, b) $ then $alpha$ or $ x^(a b) $ and $"foo"$.');
         expect(reports).toEqual([{
             formatId: 'math_paste_Typst', total: 5, exact: 4, approx: 1, unconverted: 0,
             notes: ['uses unsupported `\\foo`'],
