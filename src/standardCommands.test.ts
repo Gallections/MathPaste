@@ -16,6 +16,8 @@ import openstax from './renderers/__fixtures__/openstax-mj4-mml.html?raw';
 import proofwiki from './renderers/__fixtures__/proofwiki-mj4-chtml.html?raw';
 import proofwikiMacro from './renderers/__fixtures__/proofwiki-mj4-chtml-macro.html?raw';
 import libretextsSynthetic from './renderers/__fixtures__/libretexts-synthetic-mj4-chtml.html?raw';
+import mathworldImages from './renderers/__fixtures__/mathworld-images.html?raw';
+import wordpress from './renderers/__fixtures__/wordpress.html?raw';
 import wikipediaNoJs from './renderers/__fixtures__/wikipedia-nojs.html?raw';
 import wikipedia from './renderers/__fixtures__/wikipedia.html?raw';
 
@@ -43,6 +45,7 @@ const FIXTURES: Record<string, string> = {
     'proofwiki-mj4-chtml.html': proofwiki,
     'wikipedia-nojs.html': wikipediaNoJs,
     'wikipedia.html': wikipedia,
+    'wordpress.html': wordpress,
 };
 
 // Fixtures that exist to exercise site macros, and the site-specific
@@ -50,6 +53,10 @@ const FIXTURES: Record<string, string> = {
 const SITE_SPECIFIC: Record<string, string[]> = {
     'proofwiki-mj4-chtml-macro.html': ['\\R'], // ProofWiki's own \R (MathJax config macro)
     'libretexts-synthetic-mj4-chtml.html': ['\\vecs'], // defined in the page's hidden \newcommand block
+};
+// Negative fixtures: real markup that must yield no equations at all (nothing to scan for commands).
+const NO_MATH_FIXTURES: Record<string, string> = {
+    'mathworld-images.html': mathworldImages, // Wolfram MathWorld: images whose alt is not LaTeX
 };
 const MACRO_FIXTURES: Record<string, string> = {
     'proofwiki-mj4-chtml-macro.html': proofwikiMacro,
@@ -107,7 +114,7 @@ describe('standard-command regression over every fixture', () => {
     it('every fixture file is covered by this test', () => {
         const dir = join(process.cwd(), 'src', 'renderers', '__fixtures__');
         const files = readdirSync(dir).filter(f => f.endsWith('.html')).sort();
-        expect(files).toEqual([...Object.keys(FIXTURES), ...Object.keys(MACRO_FIXTURES)].sort());
+        expect(files).toEqual([...Object.keys(FIXTURES), ...Object.keys(NO_MATH_FIXTURES), ...Object.keys(MACRO_FIXTURES)].sort());
     });
 
     for (const [name, html] of Object.entries(FIXTURES)) {
@@ -115,6 +122,12 @@ describe('standard-command regression over every fixture', () => {
             const sources = latexOf(html);
             expect(sources.length).toBeGreaterThan(0);
             expect(sources.flatMap(s => unknownCommands(s, {}))).toEqual([]);
+        });
+    }
+
+    for (const [name, html] of Object.entries(NO_MATH_FIXTURES)) {
+        it(`${name}: yields no equations`, () => {
+            expect(latexOf(html)).toEqual([]);
         });
     }
 
