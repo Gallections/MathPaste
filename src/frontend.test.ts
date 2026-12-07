@@ -119,16 +119,29 @@ describe('pill warning', () => {
     });
 
     it('does not stack listeners across re-initialisation', async () => {
-        await loadFrontend();
-        // Simulate the next generation loading in the same window.
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const old = (window as any).__mathpasteReportListener;
+        await loadFrontend({ mathpaste_ui_enabled: false });
+        const old = (window as unknown as Record<string, unknown>).__mathpasteReportListener;
         expect(typeof old).toBe('function');
         const spy = vi.spyOn(window, 'removeEventListener');
-        await loadFrontend();
+        await loadFrontend({ mathpaste_ui_enabled: false });
         expect(spy).toHaveBeenCalledWith('mathpaste:copy-report', old);
+
+        const appendSpy = vi.spyOn(document.body, 'appendChild');
         dispatch(report());
-        expect(document.querySelectorAll('#toggle-options-container').length).toBe(1);
+        const toastAppends = appendSpy.mock.calls.filter(([n]) => (n as HTMLElement).id === 'mathpaste-toast');
+        expect(toastAppends.length).toBe(1);
+    });
+
+    it('restores the new pill label when the host is rebuilt during a warning', async () => {
+        await loadFrontend({ mathpaste_format: 'math_paste_LaTex' });
+        dispatch(report());
+        host()!.remove();
+        await vi.advanceTimersByTimeAsync(0); // MutationObserver -> inject()
+        await vi.advanceTimersByTimeAsync(0);
+        expect(pill()).not.toBeNull();
+        vi.advanceTimersByTime(4000);
+        expect(label()!.textContent).toBe('TEX');
+        expect(pill()!.classList.contains('mp-warn')).toBe(false);
     });
 });
 

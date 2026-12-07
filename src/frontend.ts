@@ -303,6 +303,7 @@ let observer: MutationObserver | null = null;
 let hideTimer: ReturnType<typeof setTimeout> | null = null;
 let shadowRoot: ShadowRoot | null = null;
 let currentFormatId: string | null = null;
+let lastTheme: "light" | "dark" | null = null;
 let warnTimer: ReturnType<typeof setTimeout> | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -337,7 +338,8 @@ async function applyPillTheme() {
     const host = document.getElementById("toggle-options-container");
     if (!host) return;
     const theme = await getStoredTheme();
-    host.dataset.theme = resolveTheme(theme);
+    lastTheme = resolveTheme(theme);
+    host.dataset.theme = lastTheme;
 }
 
 // Re-initializes whenever the extension's generation changes (see state.ts:
@@ -405,6 +407,10 @@ async function initForCurrentGeneration() {
 
 function inject() {
     if (document.getElementById("toggle-options-container")) return;
+
+    // A warning in flight belongs to the pill being replaced; its timer would
+    // otherwise leave the new pill's label unrestored.
+    clearWarning();
 
     try {
         const host = document.createElement("div");
@@ -625,14 +631,14 @@ function showPillWarning(message: string, note: string | null) {
 
     warnTimer = setTimeout(() => {
         warnTimer = null;
-        pill.classList.remove("mp-warn");
-        noteEl.textContent = "";
-        noteEl.hidden = true;
-        if (currentFormatId && FORMATS[currentFormatId]) {
-            label.textContent = FORMATS[currentFormatId].abbr;
-        } else {
-            label.textContent = "–";
-        }
+        // Re-resolve from the current root: the pill may have been rebuilt.
+        const r = shadowRoot;
+        if (!r) return;
+        r.getElementById("toggle-math-paste")?.classList.remove("mp-warn");
+        const n = r.getElementById("mp-note");
+        if (n) { n.textContent = ""; n.hidden = true; }
+        const l = r.getElementById("mp-label");
+        if (l) l.textContent = currentFormatId && FORMATS[currentFormatId] ? FORMATS[currentFormatId].abbr : "–";
     }, WARNING_MS);
 }
 
@@ -700,10 +706,11 @@ function showToast(message: string, note: string | null) {
     box.appendChild(msg);
     root.appendChild(style);
     root.appendChild(box);
+    // Start from the last resolved theme to avoid a flash, then confirm
+    // (same resolution as applyPillTheme).
+    if (lastTheme) host.dataset.theme = lastTheme;
     document.body.appendChild(host);
-
-    // Same theme resolution as applyPillTheme.
-    getStoredTheme().then((t) => { host.dataset.theme = resolveTheme(t); });
+    getStoredTheme().then((t) => { lastTheme = resolveTheme(t); host.dataset.theme = lastTheme; });
 
     toastTimer = setTimeout(() => {
         toastTimer = null;
