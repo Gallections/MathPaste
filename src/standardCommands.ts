@@ -56,7 +56,7 @@ const GROUPS: string[] = [
 
     // ── Binary operators ──
     ...words(`
-        pm mp times div cdot cdotp centerdot ast circ bullet oplus ominus otimes oslash odot
+        pm mp times div cdot cdotp ldotp centerdot ast circ bullet diamond oplus ominus otimes oslash odot
         bigcirc setminus smallsetminus cap cup sqcap sqcup uplus wedge vee land lor amalg wr
         barwedge veebar doublebarwedge curlywedge curlyvee Cap Cup doublecap doublecup
         boxplus boxminus boxtimes boxdot circleddash circledast circledcirc divideontimes

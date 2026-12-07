@@ -138,7 +138,14 @@ ${DARK_TOKENS}}
     flex: 1 1 0;
 }
 
+#mp-status {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
 #mp-msg #mp-label,
+#mp-msg #mp-warn-text,
 #mp-msg #mp-note {
     min-width: 0;
     overflow: hidden;
@@ -471,18 +478,29 @@ function buildToggle(): HTMLElement {
     label.textContent = "–";
 
     pill.appendChild(logo);
-    // Live region: announces the copy warning (pill.mp-warn) politely.
     const msg = document.createElement("span");
     msg.id = "mp-msg";
-    msg.setAttribute("role", "status");
-    msg.setAttribute("aria-live", "polite");
+
+    // Live region: announces the copy warning (pill.mp-warn) politely. Only
+    // the warning lives in it — the format label sits outside, so a format
+    // change is never announced as a status. Empty while there's no warning;
+    // during one the label is hidden and the message takes its place.
+    const status = document.createElement("span");
+    status.id = "mp-status";
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-live", "polite");
+
+    const warnText = document.createElement("span");
+    warnText.id = "mp-warn-text";
 
     const note = document.createElement("span");
     note.id = "mp-note";
     note.hidden = true;
 
+    status.appendChild(warnText);
+    status.appendChild(note);
     msg.appendChild(label);
-    msg.appendChild(note);
+    msg.appendChild(status);
 
     pill.appendChild(dot);
     pill.appendChild(msg);
@@ -573,9 +591,8 @@ function applyFormat(formatId: string, persist = true) {
         dot.style.setProperty("--mp-dot-shadow", `0 0 6px ${fmt.color}88`);
     }
     currentFormatId = formatId;
-    // While a warning is showing the label belongs to it; the warning's
-    // expiry re-applies this format's abbr.
-    if (label && !warnTimer) { label.textContent = fmt.abbr; }
+    // Hidden while a warning shows; it reappears with this abbr on expiry.
+    if (label) { label.textContent = fmt.abbr; }
 
     for (const row of shadowRoot.querySelectorAll<HTMLElement>(".option-math-paste")) {
         const active = row.dataset.formatId === formatId;
@@ -600,10 +617,17 @@ export function formatReportMessage(r: CopyReport): string | null {
     return parts.length ? parts.join(" · ") : null;
 }
 
-function handleCopyReport(r: CopyReport) {
+/**
+ * Shows a copy report's warning. `detail` comes from a page-visible event,
+ * so anything that isn't a report object is ignored silently.
+ */
+function handleCopyReport(detail: unknown) {
+    if (!detail || typeof detail !== "object") return;
+    const r = detail as CopyReport;
     const message = formatReportMessage(r);
     if (!message) return;
-    const note = r.notes[0] ?? null;
+    const first: unknown = Array.isArray(r.notes) ? r.notes[0] : undefined;
+    const note = typeof first === "string" ? first : null;
 
     const host = document.getElementById("toggle-options-container");
     const pillVisible = !!host && host.style.display !== "none" && !!shadowRoot && shadowRoot.host === host;
@@ -620,12 +644,14 @@ function showPillWarning(message: string, note: string | null) {
     if (!root) return;
     const pill  = root.getElementById("toggle-math-paste");
     const label = root.getElementById("mp-label");
+    const warnText = root.getElementById("mp-warn-text");
     const noteEl = root.getElementById("mp-note");
-    if (!pill || !label || !noteEl) return;
+    if (!pill || !label || !warnText || !noteEl) return;
 
     clearWarning();
     pill.classList.add("mp-warn");
-    label.textContent = message;
+    label.hidden = true;
+    warnText.textContent = message;
     noteEl.textContent = note ?? "";
     noteEl.hidden = !note;
 
@@ -635,10 +661,15 @@ function showPillWarning(message: string, note: string | null) {
         const r = shadowRoot;
         if (!r) return;
         r.getElementById("toggle-math-paste")?.classList.remove("mp-warn");
+        const w = r.getElementById("mp-warn-text");
+        if (w) w.textContent = "";
         const n = r.getElementById("mp-note");
         if (n) { n.textContent = ""; n.hidden = true; }
         const l = r.getElementById("mp-label");
-        if (l) l.textContent = currentFormatId && FORMATS[currentFormatId] ? FORMATS[currentFormatId].abbr : "–";
+        if (l) {
+            l.textContent = currentFormatId && FORMATS[currentFormatId] ? FORMATS[currentFormatId].abbr : "–";
+            l.hidden = false;
+        }
     }, WARNING_MS);
 }
 
@@ -709,7 +740,10 @@ function showToast(message: string, note: string | null) {
     // Start from the last resolved theme to avoid a flash, then confirm
     // (same resolution as applyPillTheme).
     if (lastTheme) host.dataset.theme = lastTheme;
-    document.body.appendChild(host);
+    // A page may have no <body> (e.g. a frameset, or an XML document).
+    const parent = document.body ?? document.documentElement;
+    if (!parent) return;
+    parent.appendChild(host);
     getStoredTheme().then((t) => { lastTheme = resolveTheme(t); host.dataset.theme = lastTheme; });
 
     toastTimer = setTimeout(() => {

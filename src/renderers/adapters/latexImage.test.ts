@@ -58,6 +58,42 @@ describe('WordPress fixture (terrytao.wordpress.com)', () => {
     });
 });
 
+// Final review: hosts are matched on the resolved URL, so protocol-relative
+// and relative srcs (as WordPress themes and caches emit) are recognised.
+describe('resolved src', () => {
+    it('protocol-relative wp.com and codecogs srcs match their hosts', () => {
+        const ms = matches(
+            '<img src="//s0.wp.com/latex.php?latex=x%5E2&amp;bg=ffffff" alt="">'
+            + '<img src="//latex.codecogs.com/png.latex?\\frac{a}{b}" alt="">');
+        expect(ms.map(m => extractHit(m)!.latex)).toEqual(['x^2', '\\frac{a}{b}']);
+    });
+
+    it('a relative /latex.php src on a wordpress.com page resolves against the page', () => {
+        const base = document.createElement('base');
+        base.href = 'https://terrytao.wordpress.com/2024/01/post/';
+        document.head.appendChild(base);
+        try {
+            const ms = matches('<img src="/latex.php?latex=y_1&amp;bg=ffffff" alt="">');
+            expect(ms.map(m => extractHit(m)!.latex)).toEqual(['y_1']);
+        } finally {
+            base.remove();
+        }
+    });
+
+    it('a relative src on any other host still needs the latex class and a TeX alt', () => {
+        expect(matches('<img src="/latex.php?latex=y" alt="">')).toHaveLength(0);
+        expect(matches('<img class="latex" src="/eq.png" alt="z^2">').map(m => extractHit(m)!.latex)).toEqual(['z^2']);
+    });
+
+    it('falls back to the raw attribute on an element with no resolved src (not an HTML img)', () => {
+        const img = document.createElementNS('urn:example', 'img');
+        img.setAttribute('src', 'https://s0.wp.com/latex.php?latex=w');
+        expect((img as unknown as { src?: string }).src).toBeUndefined();
+        expect(latexImageAdapter.rootOf(img)).toBe(img);
+        expect(latexImageAdapter.extract(img)!.latex).toBe('w');
+    });
+});
+
 describe('source selection', () => {
     it('decodes + as space and %-escapes from the wp.com latex= param', () => {
         const ms = matches(wp('\\displaystyle a+b = c%d', 'x'));

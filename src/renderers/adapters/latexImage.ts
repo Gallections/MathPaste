@@ -42,9 +42,20 @@ function fromCodecogsSrc(src: string): string {
     }
 }
 
+/**
+ * The image's absolute URL (`img.src`, resolved against the page), so
+ * protocol-relative and relative srcs match their host; the raw attribute
+ * when it can't be resolved (e.g. an element of a base-less document).
+ */
+function srcOf(img: Element): string {
+    const raw = img.getAttribute('src') ?? '';
+    const resolved = (img as Partial<HTMLImageElement>).src;
+    return typeof resolved === 'string' && resolved ? resolved : raw;
+}
+
 /** The image's LaTeX, or '' when it cannot be recovered reliably. */
 function sourceOf(img: Element): string {
-    const src = img.getAttribute('src') ?? '';
+    const src = srcOf(img);
     const alt = img.getAttribute('alt')?.trim() ?? '';
     const texAlt = TEX_LOOKING.test(alt) ? alt : '';
     switch (serviceOf(src)) {

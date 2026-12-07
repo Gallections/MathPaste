@@ -37,6 +37,7 @@ const dispatch = (r: CopyReport) =>
 const host = () => document.getElementById('toggle-options-container');
 const pill = () => host()?.shadowRoot?.getElementById('toggle-math-paste') ?? null;
 const label = () => host()?.shadowRoot?.getElementById('mp-label') ?? null;
+const warnText = () => host()?.shadowRoot?.getElementById('mp-warn-text') ?? null;
 
 beforeEach(() => {
     vi.useFakeTimers();
@@ -84,7 +85,8 @@ describe('pill warning', () => {
 
         dispatch(report({ notes: ['uses unsupported `\\foo`', 'second'] }));
         expect(pill()!.classList.contains('mp-warn')).toBe(true);
-        expect(label()!.textContent).toBe('2 of 3 equations approximated');
+        expect(warnText()!.textContent).toBe('2 of 3 equations approximated');
+        expect(label()!.hidden).toBe(true);
         const note = host()!.shadowRoot!.getElementById('mp-note')!;
         expect(note.textContent).toBe('uses unsupported `\\foo`');
         expect(note.hidden).toBe(false);
@@ -106,7 +108,7 @@ describe('pill warning', () => {
         dispatch(report({ total: 9, approx: 4 }));
         vi.advanceTimersByTime(3000);
         expect(pill()!.classList.contains('mp-warn')).toBe(true);
-        expect(label()!.textContent).toBe('4 of 9 equations approximated');
+        expect(warnText()!.textContent).toBe('4 of 9 equations approximated');
         vi.advanceTimersByTime(1000);
         expect(pill()!.classList.contains('mp-warn')).toBe(false);
     });
@@ -182,5 +184,74 @@ describe('toast', () => {
         dispatch(report());
         await vi.advanceTimersByTimeAsync(0);
         expect(document.getElementById('mathpaste-toast')!.dataset.theme).toBe('dark');
+    });
+});
+
+// Final review: robustness and accessibility of the copy acknowledgement.
+describe('copy report handling — robustness', () => {
+    it('ignores malformed report events silently (null, primitives, missing fields)', async () => {
+        await loadFrontend({ mathpaste_ui_enabled: false });
+        const errors: unknown[] = [];
+        const onError = (e: ErrorEvent) => errors.push(e.error);
+        window.addEventListener('error', onError);
+        try {
+            for (const detail of [null, undefined, 42, 'report', true]) {
+                expect(() => window.dispatchEvent(new CustomEvent('mathpaste:copy-report', { detail }))).not.toThrow();
+            }
+            // Fields of the wrong shape: a message is still shown, without a note.
+            window.dispatchEvent(new CustomEvent('mathpaste:copy-report', { detail: { total: 2, approx: 1, notes: 'oops' } }));
+        } finally {
+            window.removeEventListener('error', onError);
+        }
+        expect(errors).toEqual([]);
+        const toast = document.getElementById('mathpaste-toast')!;
+        expect(toast.shadowRoot!.textContent).toContain('1 of 2 equations approximated');
+        expect(toast.shadowRoot!.getElementById('mp-toast-note')).toBeNull();
+    });
+
+    it('the toast still appears when the page has no <body>', async () => {
+        await loadFrontend({ mathpaste_ui_enabled: false });
+        document.body.remove();
+        expect(document.body).toBeNull();
+        try {
+            expect(() => dispatch(report())).not.toThrow();
+            const toast = document.getElementById('mathpaste-toast')!;
+            expect(toast).not.toBeNull();
+            expect(toast.parentNode).toBe(document.documentElement);
+        } finally {
+            document.getElementById('mathpaste-toast')?.remove();
+            document.documentElement.appendChild(document.createElement('body'));
+        }
+    });
+});
+
+describe('pill live region', () => {
+    const status = () => pill()!.querySelector('[role="status"]');
+
+    it('holds the warning message only — the format label is outside it', async () => {
+        await loadFrontend({ mathpaste_format: 'math_paste_LaTex' });
+        expect(pill()!.querySelectorAll('[role="status"]').length).toBe(1);
+        expect(status()!.getAttribute('aria-live')).toBe('polite');
+        expect(status()!.contains(label())).toBe(false);
+        expect(status()!.textContent).toBe(''); // nothing announced before a warning
+
+        dispatch(report({ notes: ['n1'] }));
+        expect(status()!.textContent).toBe('2 of 3 equations approximated' + 'n1');
+        expect(label()!.hidden).toBe(true); // the message takes the label's place visually
+
+        vi.advanceTimersByTime(4000);
+        expect(status()!.textContent).toBe('');
+        expect(label()!.hidden).toBe(false);
+        expect(label()!.textContent).toBe('TEX');
+    });
+
+    it('a format change during a warning updates the hidden label without touching the live region', async () => {
+        await loadFrontend({ mathpaste_format: 'math_paste_LaTex' });
+        dispatch(report());
+        host()!.shadowRoot!.querySelector<HTMLElement>('[data-format-id="math_paste_Typst"]')!.click();
+        expect(status()!.textContent).toBe('2 of 3 equations approximated');
+        vi.advanceTimersByTime(4000);
+        expect(label()!.hidden).toBe(false);
+        expect(label()!.textContent).not.toBe('TEX'); // the newly chosen format's abbr
     });
 });

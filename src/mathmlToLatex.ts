@@ -7,8 +7,8 @@
 // concatenated with no spaces, except that a control word (`\alpha`, `\to`,
 // `\quad`) followed by a letter (any script, `\p{L}`) gets exactly one space
 // (`\pi r`, `\quad b`, `\lambda д`; but `\pi2`, `\pi+\theta`,
-// `\sum_{i=1}^{n}`). Table cells are joined with ` & ` and rows with ` \\ `;
-// nothing is padded inside `\begin{…}…\end{…}`.
+// `\sum_{i=1}^{n}`). Table cells are joined with ` & ` and rows with ` \\ `
+// (` \\ {}` before a row starting with `[` or `*`); nothing is padded inside `\begin{…}…\end{…}`.
 //
 // Output is always compilable LaTeX: no double scripts (`x^{2}{}^{\circ}`),
 // prime-only superscripts attach to their base (`f'`), and `\\` is never
@@ -279,7 +279,10 @@ function table(el: Element, ctx: Ctx, env = 'matrix'): string {
         if (tr.localName === 'mlabeledtr') cells.shift();
         rows.push(cells.map(td => row(kids(td), ctx)).join(' & '));
     }
-    return `\\begin{${env}}${rows.join(' \\\\ ')}\\end{${env}}`;
+    // `\\` looks past spaces for `*` or `[len]`: a row starting with either
+    // gets an empty group first, so it can't be read as the break's argument.
+    const body = rows.map((r, i) => i === 0 ? r : (/^\s*[[*]/.test(r) ? ' \\\\ {}' : ' \\\\ ') + r).join('');
+    return `\\begin{${env}}${body}\\end{${env}}`;
 }
 
 /** `mtable` (possibly wrapped in single-child `mrow`s), or null. */

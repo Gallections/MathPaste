@@ -201,6 +201,29 @@ describe('mathmlToLatex — tokens and spacing', () => {
     });
 });
 
+// Final review: `\\ [` reads as a row break with an optional `[len]`
+// argument (and `\\*` as the starred break) — a row starting with `[` or `*`
+// gets an empty group first.
+describe('mathmlToLatex — row breaks before [ and *', () => {
+    const cell = (inner: string) => `<mtd>${inner}</mtd>`;
+    const tr = (...cells: string[]) => `<mtr>${cells.join('')}</mtr>`;
+
+    it('a row whose first cell starts with [ is preceded by \\\\ {}', () => {
+        const t = `<mtable>${tr(cell('<mi>a</mi>'))}${tr(cell('<mo>[</mo><mi>b</mi><mo>]</mo>'))}</mtable>`;
+        expect(tex(t)).toBe('\\begin{matrix}a \\\\ {}[b]\\end{matrix}');
+    });
+
+    it('a row whose first cell starts with * gets the same guard', () => {
+        const t = `<mtable>${tr(cell('<mi>a</mi>'))}${tr(cell('<mo>*</mo><mi>b</mi>'))}</mtable>`;
+        expect(tex(t)).toBe('\\begin{matrix}a \\\\ {}*b\\end{matrix}');
+    });
+
+    it('other rows keep the plain separator', () => {
+        const t = `<mtable>${tr(cell('<mi>a</mi>'))}${tr(cell('<mi>b</mi>'))}</mtable>`;
+        expect(tex(t)).toBe('\\begin{matrix}a \\\\ b\\end{matrix}');
+    });
+});
+
 describe('mathmlToLatex — valid LaTeX only (review fix round 1)', () => {
     it('Latin-look-alike Greek capitals → upright Latin, never \\Alpha', () => {
         expect(tex('<mi mathvariant="normal">Α</mi><mo>+</mo><mi>Β</mi>')).toBe('\\mathrm{A}+\\mathrm{B}');

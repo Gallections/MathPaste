@@ -105,6 +105,12 @@ describe('STANDARD_COMMANDS', () => {
         expect([...STANDARD_COMMANDS].some(n => n.startsWith('\\') && n.length > 1)).toBe(false);
     });
 
+    // Both supported by KaTeX and MathJax; missing them flagged real sources as site-specific.
+    it('includes \\diamond and \\ldotp', () => {
+        expect(STANDARD_COMMANDS.has('diamond')).toBe(true);
+        expect(STANDARD_COMMANDS.has('ldotp')).toBe(true);
+    });
+
     it('excludes site shorthands like \\R', () => {
         for (const name of ['R', 'N', 'Z', 'Q', 'C', 'vecs', 'unicode']) expect(STANDARD_COMMANDS.has(name)).toBe(false);
     });
