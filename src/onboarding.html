@@ -12,7 +12,7 @@
     <header class="ob-header">
         <img src="icons/mathPaste-no-background.png" alt="Math Paste logo" class="ob-logo">
         <h1>Math Paste</h1>
-        <p>Copy math from AI chatbots. Paste it perfectly into your notebook.</p>
+        <p>Copy math from any web page. Paste it perfectly into your notes, papers and docs.</p>
     </header>
 
     <div class="ob-tip">
@@ -42,18 +42,34 @@
         <div class="section-div">
             <h2><svg class="ob-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>What is Math Paste?</h2>
             <p>
-                Math Paste is a lightweight Chrome Extension that intercepts copy events on AI chatbots and
-                math-heavy websites and automatically converts rendered equations back into the format your
-                notebook app expects — no manual reformatting needed.
+                Math Paste turns the equations you copy on the web back into the real math behind them, in the
+                format your app expects. Select and copy as usual; there is nothing to retype or fix by hand.
             </p>
 
-            <h3>Compatible Sites</h3>
+            <h3>What it does for you</h3>
+            <ul class="features">
+                <li><strong>Exact LaTeX, not a lookalike.</strong> It reads the source behind each equation. When a page
+                    doesn't keep one, it rebuilds the LaTeX from the rendered math, checked against thousands of real equations.</li>
+                <li><strong>Works on any page that renders math</strong> with KaTeX, MathJax, MathML, Wikipedia's renderer,
+                    Google's AI answers or LaTeX images, not only the sites listed below.</li>
+                <li><strong>Copy whole answers, not just formulas.</strong> Paragraphs, lists, bold text and line breaks come
+                    along with the math; citation chips and hidden page clutter stay behind.</li>
+                <li><strong>Sloppy selections still work.</strong> Start or end mid-equation and you still get the whole equation.</li>
+                <li><strong>Site shortcuts expanded.</strong> Custom commands such as ProofWiki's <code>\R</code> become standard LaTeX.</li>
+                <li><strong>Real Word equations.</strong> The Word format pastes native, editable equations.</li>
+                <li><strong>Honest about edge cases.</strong> If an equation had to be approximated or couldn't be converted,
+                    the pill tells you, so nothing slips into your notes unnoticed.</li>
+                <li><strong>Nine output formats</strong>, switchable in one click from the pill.</li>
+            </ul>
+
+            <h3>Where it works</h3>
             <ul>
-                <li>AI chatbots: ChatGPT, Claude.AI, Gemini, Perplexity, Microsoft Copilot, Google AI Mode</li>
-                <li>Reference and papers: Wikipedia, arXiv HTML, nLab, GitHub, SciPy docs</li>
-                <li>Q&amp;A: Math Stack Exchange, MathOverflow, Physics SE and the rest of the Stack Exchange network</li>
-                <li>Course and wiki sites: ProofWiki, LibreTexts, Paul's Online Notes, Overleaf docs, Jupyter Book</li>
-                <li>Approximate conversion: OpenStax, Khan Academy (MathML-only pages)</li>
+                <li><strong>AI assistants:</strong> ChatGPT, Claude, Gemini, Perplexity, DeepSeek, Grok, Microsoft Copilot, Google AI Mode</li>
+                <li><strong>Reference and papers:</strong> Wikipedia, arXiv HTML, nLab, GitHub, SciPy docs</li>
+                <li><strong>Q&amp;A:</strong> Math Stack Exchange, MathOverflow, Physics SE and the rest of the Stack Exchange network</li>
+                <li><strong>Courses and wikis:</strong> ProofWiki, LibreTexts, Paul's Online Notes, Brilliant, Overleaf docs, Jupyter Book</li>
+                <li><strong>Blogs:</strong> WordPress.com, CodeCogs and QuickLaTeX image math</li>
+                <li><strong>Rebuilt from the rendered math</strong> (flagged as approximate): OpenStax, Khan Academy</li>
             </ul>
 
             <h3>Supported Output Formats</h3>
@@ -80,9 +96,9 @@
         <div class="section-div">
             <h2><svg class="ob-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 5h8"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/></svg>How to Use</h2>
             <ol>
-                <li>Open a supported AI chatbot in Chrome. The floating Math Paste pill appears automatically in the top-right corner.</li>
+                <li>Open any page with math. The floating Math Paste pill appears automatically in the top-right corner; drag it anywhere if it's in the way.</li>
                 <li>Hover over the pill to open the format selector, then click your target format.</li>
-                <li>Select and copy math from the chatbot response as you normally would.</li>
+                <li>Select and copy as you normally would: one equation, a paragraph, or a whole answer.</li>
                 <li>Paste into your notebook — the math is already formatted correctly.</li>
                 <li>Press <code>Alt+Shift+M</code> to toggle the extension on or off at any time.</li>
             </ol>

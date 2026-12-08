@@ -159,7 +159,7 @@ function buildHomeView(): HTMLElement {
 
     const subtitle = document.createElement("p");
     subtitle.className = "pop-subtitle";
-    subtitle.textContent = "Copy math from AI chatbots. Paste it perfectly into your notebook.";
+    subtitle.textContent = "Copy math from any web page. Paste it perfectly into your notes, papers and docs.";
 
     const docsBtn = document.createElement("button");
     docsBtn.className = "pop-docs-btn";

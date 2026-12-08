@@ -2,7 +2,7 @@
     "manifest_version": 3,
     "name": "Math Paste",
     "version": "2.1.0",
-    "description": "Copy math from ChatGPT, Claude, Wikipedia, arXiv, Stack Exchange and Google AI as LaTeX, Obsidian, Typst, Word and more.",
+    "description": "Copy math from chatbots, Wikipedia, papers and Q&A sites as exact LaTeX, Obsidian, Typst, editable Word equations and more.",
     "permissions": [
         "scripting",
         "tabs",
