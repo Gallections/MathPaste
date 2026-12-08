@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
+    logoPath,
     FORMAT_KEY,
     FUNCTIONALITY_KEY,
     getStoredFormat,
@@ -264,5 +265,12 @@ describe('onThemeChange', () => {
         changeListeners[0]({ [FORMAT_KEY]: { newValue: 'math_paste_Obsidian' } }, 'local');
 
         expect(cb).not.toHaveBeenCalled();
+    });
+});
+
+describe('logoPath', () => {
+    it('uses the light-stroke logo on dark backgrounds', () => {
+        expect(logoPath('light')).toBe('icons/mathPaste-no-background.png');
+        expect(logoPath('dark')).toBe('icons/mathPaste-no-background-dark.png');
     });
 });

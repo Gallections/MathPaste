@@ -2,7 +2,7 @@ import {
     getStoredFormat, setStoredFormat,
     getStoredUiEnabled, onUiEnabledChange,
     getStoredGeneration,
-    getStoredTheme, resolveTheme, onThemeChange,
+    getStoredTheme, resolveTheme, onThemeChange, logoPath,
     onFormatChange,
 } from "./state";
 import { ICON_X, createIconElement } from "./icons";
@@ -347,6 +347,8 @@ async function applyPillTheme() {
     const theme = await getStoredTheme();
     lastTheme = resolveTheme(theme);
     host.dataset.theme = lastTheme;
+    const logo = shadowRoot?.getElementById("mp-logo") as HTMLImageElement | null;
+    if (logo) logo.src = chrome.runtime.getURL(logoPath(lastTheme));
 }
 
 // Re-initializes whenever the extension's generation changes (see state.ts:
@@ -466,7 +468,7 @@ function buildToggle(): HTMLElement {
 
     const logo = document.createElement("img");
     logo.id = "mp-logo";
-    logo.src = chrome.runtime.getURL("icons/mathPaste-no-background.png");
+    logo.src = chrome.runtime.getURL(logoPath(lastTheme ?? "light"));
     logo.alt = "";
 
     const dot = document.createElement("span");
