@@ -8,12 +8,7 @@
  * text is otherwise kept verbatim, so a formula's own line breaks survive.
  */
 
-const BLOCKS = new Set([
-    'ADDRESS', 'ARTICLE', 'ASIDE', 'BLOCKQUOTE', 'CAPTION', 'DD', 'DETAILS', 'DIV', 'DL', 'DT', 'FIELDSET',
-    'FIGCAPTION', 'FIGURE', 'FOOTER', 'FORM', 'HEADER', 'HR', 'LI', 'MAIN', 'NAV', 'OL', 'PRE', 'SECTION',
-    'SUMMARY', 'TABLE', 'TBODY', 'TFOOT', 'THEAD', 'TR', 'UL',
-]);
-const PARAGRAPHS = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6']);
+import { BLOCK_TAGS as BLOCKS, PARAGRAPH_TAGS as PARAGRAPHS } from './layout';
 const SKIP = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'NOSCRIPT']);
 
 type Piece = { text: string; verbatim: boolean } | { lines: number };

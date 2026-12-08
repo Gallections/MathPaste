@@ -162,6 +162,17 @@ describe('copy pipeline', () => {
         expect(out.plain).toBe('Differential form: $q$⁠ is flux (W/m²), k is conductivity (K/m).\n1D rate: $\\dot{Q}$⁠, where A is area (m²).');
     });
 
+    it('drops what Google marks data-ignore-copy (a duplicate citation chip, live 2026-12-08)', async () => {
+        const html = `<p>across the wall.<span><span data-ignore-copy="true">⁠</span>`
+            + `<span data-ignore-copy="true"><span>YouTube</span><span>·</span><span>Chem</span></span>`
+            + `<span><a href="https://example.com">YouTube·Chem</a></span></span> and <span data-xpm-copy-root data-xpm-math-type="inline" data-xpm-latex="x"></span></p>`;
+        for (const format of ['math_paste_Obsidian', 'math_paste_Word']) {
+            const out = await copyWith(format, html);
+            expect(out.html).not.toContain('data-ignore-copy');
+            expect(out.html.split('YouTube').length - 1).toBe(1);
+        }
+    });
+
     it('Word copy converts via LaTeX, without the spoken-text <math> leaking', async () => {
         const out = await copyWith('math_paste_Word', fixture);
         expect(out.prevented).toBe(true);

@@ -4,6 +4,7 @@ import { latexToAsciiMath } from './latexToAsciiMath';
 import { latexToTypst } from './latexToTypst';
 import { trimLatex } from './trimLatex';
 import { plainTextOf } from './plainText';
+import { applyLayout, cloneWithLayout } from './layout';
 import { buildCopyReport, dispatchCopyReport, WORD_FORMAT_ID } from './copyReport';
 import {
     findRoots, intersectingRoots, extractHit, pairClonedRoots, createHitFinalizer, DEFINITION_ONLY,
@@ -131,6 +132,16 @@ function markdownFormat(latex: string, isBlock: boolean): FormatOutput {
 // ─── Shared equation helpers ────────────────────────────────────────────────
 
 /** Replaces `hit.root` with `replacement` and removes its companion nodes. */
+/**
+ * Removes what the page itself marks as excluded from copying. Google AI Mode
+ * tags a hidden duplicate of each citation chip `data-ignore-copy="true"`;
+ * its own copy handler drops it, ours used to paste the chip twice (live,
+ * 2026-12-08). Only ever called on the private clone.
+ */
+function dropIgnoredForCopy(clone: HTMLElement) {
+    for (const el of Array.from(clone.querySelectorAll('[data-ignore-copy="true"]'))) el.remove();
+}
+
 function replaceHit(hit: MathHit, replacement: Node) {
     hit.root.parentNode?.replaceChild(replacement, hit.root);
     removeCompanions(hit);
@@ -246,7 +257,7 @@ function setUpMarkdownPaste(event: ClipboardEvent) {
     // empty on a "copy" event, so the selection HTML has to be built
     // ourselves from the live Range(s) rather than read back from the event.
     const container = document.createElement('div');
-    for (const range of selRanges) container.appendChild(range.cloneContents());
+    for (const range of selRanges) container.appendChild(cloneWithLayout(range));
 
     // A tight (or even a full-looking) selection of rendered math commonly
     // clones NO equation root at all — its wrapper never gets included, only
@@ -325,6 +336,7 @@ export function markdownFromCloneWithReport(
         results.push({ hit, degraded: [] });
     }
 
+    applyLayout(container, el => final.has(el));
     const text = htmlToMarkdown(container, el => final.get(el)).trim().replace(/\n{3,}/g, '\n\n');
     return { text, results };
 }
@@ -359,7 +371,7 @@ function setUpWordPaste(event: ClipboardEvent) {
     // empty on a "copy" event, so the selection HTML has to be built
     // ourselves from the live Range(s) rather than read back from the event.
     const container = document.createElement('div');
-    for (const range of selRanges) container.appendChild(range.cloneContents());
+    for (const range of selRanges) container.appendChild(cloneWithLayout(range));
     const htmlText = container.innerHTML;
     const finalize = createHitFinalizer();
 
@@ -440,6 +452,7 @@ export function processHTMLForWord(
     finalize: HitFinalizer = createHitFinalizer(),
 ): { html: string; text: string; replaced: number; results: ReportEntry[] } {
     const clone = htmlBody.cloneNode(true) as HTMLElement;
+    dropIgnoredForCopy(clone);
     const roots = findRoots(clone);
     const paired = pairClonedRoots(clone, () => liveEntriesFor(ranges), ADAPTERS, roots);
     let replaced = 0;
@@ -462,6 +475,7 @@ export function processHTMLForWord(
         results.push({ hit, degraded: built.degraded });
     }
 
+    applyLayout(clone);
     return { html: clone.innerHTML, text: plainTextOf(clone), replaced, results };
 }
 
@@ -560,7 +574,7 @@ function setUpMathPaste(event: ClipboardEvent, imgId: string | null) {
     // selection Range(s) gets us the same kind of HTML without waiting on
     // (or racing) anything the browser does.
     const container = document.createElement('div');
-    for (const range of selRanges) container.appendChild(range.cloneContents());
+    for (const range of selRanges) container.appendChild(cloneWithLayout(range));
     const htmlText = container.innerHTML;
     const finalize = createHitFinalizer();
 
@@ -614,6 +628,7 @@ export function processHTML(
     finalize: HitFinalizer = createHitFinalizer(),
 ): { html: string; text: string; replaced: number; results: ReportEntry[] } {
     const clone = htmlBody.cloneNode(true) as HTMLElement;
+    dropIgnoredForCopy(clone);
     const roots = findRoots(clone);
     const paired = pairClonedRoots(clone, () => liveEntriesFor(ranges), ADAPTERS, roots);
     let replaced = 0;
@@ -636,6 +651,7 @@ export function processHTML(
         results.push({ hit, degraded: out.degraded });
     }
 
+    applyLayout(clone);
     return { html: clone.innerHTML, text: plainTextOf(clone), replaced, results };
 }
 
