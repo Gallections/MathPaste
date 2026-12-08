@@ -347,3 +347,19 @@ describe('copy pipeline with site macros', () => {
         expect(reports[0].notes).toEqual(['uses site-specific `\\vecs`']);
     });
 });
+
+// Live on ProofWiki (2026-12-07): MathJax source `\displaystyle \leadsto \ `
+// came out as `\leadsto \` after the adapter's trim, which does not compile.
+describe('trailing control space survives trimming', () => {
+    const hit = (latex: string): MathHit => ({ root: document.body, companions: [], latex, isBlock: false, fidelity: 'exact', adapter: 'mathjax', notes: [] });
+
+    it('restores the space of a trimmed trailing control space', () => {
+        const out = createHitFinalizer(() => ({}))(hit('\\displaystyle \\leadsto \\')) as MathHit;
+        expect(out.latex).toBe('\\displaystyle \\leadsto \\ ');
+    });
+
+    it('leaves a trailing line break (even backslashes) alone', () => {
+        const out = createHitFinalizer(() => ({}))(hit('a \\\\')) as MathHit;
+        expect(out.latex).toBe('a \\\\');
+    });
+});

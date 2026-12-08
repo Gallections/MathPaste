@@ -1,3 +1,4 @@
+import { trimLatex } from '../trimLatex';
 import type { MathHit, RendererAdapter, RootMatch } from './types';
 import { ADAPTERS } from './registry';
 import {
@@ -288,7 +289,9 @@ export type HitFinalizer = (hit: MathHit | null) => MathHit | null | typeof DEFI
  */
 export function createHitFinalizer(loadMacros: () => MacroTable = pageMacros): HitFinalizer {
     let defs: MacroTable | undefined;
-    return found => {
+    return raw => {
+        // Adapters trim their sources; restore a control space that lost its space (`\ `).
+        const found = raw && trimLatex(raw.latex) !== raw.latex ? { ...raw, latex: trimLatex(raw.latex) } : raw;
         if (!found || found.fidelity !== 'exact') return found;
         if (isDefinitionOnly(found.latex)) return DEFINITION_ONLY;
         // TeX comments, stripped once here so no output converter sees them.

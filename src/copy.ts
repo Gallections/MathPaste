@@ -2,6 +2,7 @@ import { htmlToMarkdown } from './markdownUtils';
 import { latexToMathMLReport } from './latexToMathML';
 import { latexToAsciiMath } from './latexToAsciiMath';
 import { latexToTypst } from './latexToTypst';
+import { trimLatex } from './trimLatex';
 import { buildCopyReport, dispatchCopyReport, WORD_FORMAT_ID } from './copyReport';
 import {
     findRoots, intersectingRoots, extractHit, pairClonedRoots, createHitFinalizer, DEFINITION_ONLY,
@@ -504,7 +505,7 @@ export function processPlainTextForWord(text: string): { html: string; text: str
             container.appendChild(document.createTextNode(text.slice(lastIndex, match.index)));
         }
         const isBlock = match[1] !== undefined || match[2] !== undefined;
-        const latex = (match[1] ?? match[2] ?? match[3] ?? match[4] ?? '').trim();
+        const latex = trimLatex(match[1] ?? match[2] ?? match[3] ?? match[4] ?? '');
         const built = guarded(() => synthesizeMathMLElement(latex, isBlock));
         if (built) {
             container.appendChild(built.el);
@@ -660,7 +661,7 @@ function processPlainText(text: string, formatFn: FormatFn): { text: string; res
     const results: ReportEntry[] = [];
     const out = text.replace(PLAIN_TEXT_MATH, (m, b1?: string, b2?: string, i1?: string, i2?: string) => {
         const isBlock = b1 !== undefined || b2 !== undefined;
-        const formatted = guarded(() => formatFn((b1 ?? b2 ?? i1 ?? i2 ?? '').trim(), isBlock));
+        const formatted = guarded(() => formatFn(trimLatex(b1 ?? b2 ?? i1 ?? i2 ?? ''), isBlock));
         if (!formatted) {
             results.push(unconverted());
             return m; // kept as typed
