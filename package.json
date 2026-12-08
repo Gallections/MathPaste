@@ -8,7 +8,8 @@
     "package": "npm run build && node scripts/package.js",
     "lint": "eslint src/",
     "test": "vitest run",
-    "live-check": "npm run build && node scripts/live-check.mjs"
+    "live-check": "npm run build && node scripts/live-check.mjs",
+    "regression": "node scripts/regression.mjs"
   },
   "devDependencies": {
     "@types/chrome": "^0.0.268",
