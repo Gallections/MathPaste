@@ -89,12 +89,11 @@ Click the Math Paste icon in the Chrome toolbar to open the popup. From there yo
 - **Math Paste** — turn math conversion on/off (same as `Alt+Shift+M`).
 - **Floating pill** — show or hide the on-page format picker.
 
-### Switching Tabs
-Math Paste auto-injects when you switch to a new tab — no refresh needed.
+### Already-Open Tabs
+Math Paste connects to tabs that are already open when you install or reload it — no refresh needed. It can't run on Chrome's own pages (`chrome://`), the Chrome Web Store, built-in PDF viewers, or local files.
 
 ### Common Issues
-- If the extension stops responding, reload it from `chrome://extensions/`.
-- Refresh the current page after reloading the extension.
+- If the extension stops responding, reload it from `chrome://extensions/`; open tabs reconnect on their own.
 - If the pill is gone, check that **Floating pill** is enabled in the popup's Settings (the pill's ✕ only hides it on the current page).
 - If copies come through unconverted, make sure **Math Paste** is enabled in Settings — `Alt+Shift+M` may have turned it off.
 
