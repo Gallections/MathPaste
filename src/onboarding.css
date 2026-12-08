@@ -61,6 +61,17 @@ kbd { border: 1px solid var(--rule); }
     padding: 72px 56px 0;
 }
 
+.masthead {
+    display: flex;
+    align-items: center;
+    gap: clamp(12px, 2vw, 24px);
+}
+.logo {
+    width: clamp(76px, 10vw, 128px);
+    height: auto;
+    flex-shrink: 0;
+}
+
 .wordmark {
     font-size: clamp(2.6rem, 6vw, 4.6rem);
     font-weight: 300;

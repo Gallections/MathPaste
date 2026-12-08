@@ -55,6 +55,15 @@ export async function setStoredTheme(theme: Theme): Promise<void> {
 }
 
 /**
+ * The logo for a resolved theme. The dark variant redraws the black
+ * scribbles around the tape in the paper colour so they stay visible on
+ * dark surfaces; the tape and its lettering are the same in both.
+ */
+export function logoPath(theme: "light" | "dark"): string {
+    return theme === "dark" ? "icons/mathPaste-no-background-dark.png" : "icons/mathPaste-no-background.png";
+}
+
+/**
  * Resolves "system" against the OS/browser color-scheme preference; "light"
  * and "dark" pass through unchanged. `matchMedia` is injectable (defaults to
  * the real one) so this stays testable without a jsdom matchMedia shim.

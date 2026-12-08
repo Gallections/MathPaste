@@ -12,6 +12,7 @@ import {
     getStoredTheme,
     setStoredTheme,
     resolveTheme,
+    logoPath,
     onThemeChange,
     Theme,
 } from "./state";
@@ -42,7 +43,10 @@ export function openDocs(chromeApi: DocsChrome = chrome): void {
 
 async function applyPopupTheme() {
     const theme = await getStoredTheme();
-    document.documentElement.dataset.theme = resolveTheme(theme);
+    const resolved = resolveTheme(theme);
+    document.documentElement.dataset.theme = resolved;
+    const logo = document.querySelector<HTMLImageElement>(".pop-logo");
+    if (logo) logo.src = chrome.runtime.getURL(logoPath(resolved));
 }
 
 applyPopupTheme();
@@ -242,7 +246,7 @@ export function buildPopup(): HTMLElement {
 
     const logo = document.createElement("img");
     logo.className = "pop-logo";
-    logo.src = chrome.runtime.getURL("icons/mathPaste-no-background.png");
+    logo.src = chrome.runtime.getURL(logoPath(document.documentElement.dataset.theme === "dark" ? "dark" : "light"));
     logo.alt = "";
 
     const title = document.createElement("span");

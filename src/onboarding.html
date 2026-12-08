@@ -7,7 +7,8 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;700&display=swap">
     <link rel="stylesheet" href="onboarding.css">
-    <link rel="icon" type="image/png" href="icons/favicons/mathPaste-16x16.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="icons/favicons/mathPaste-32x32.png" media="(prefers-color-scheme: light)">
+    <link rel="icon" type="image/png" sizes="32x32" href="icons/favicons/mathPaste-32x32-dark.png" media="(prefers-color-scheme: dark)">
     <title>Math Paste</title>
 </head>
 
@@ -16,7 +17,13 @@
          in flat shapes) becomes the source you paste (right). Colour ties the
          two: a is cobalt, b is red, in both. -->
     <header class="hero">
-        <h1 class="wordmark"><b>Math</b> Paste</h1>
+        <div class="masthead">
+            <picture>
+                <source srcset="icons/mathPaste-no-background-dark.png" media="(prefers-color-scheme: dark)">
+                <img class="logo" src="icons/mathPaste-no-background.png" alt="" width="500" height="500">
+            </picture>
+            <h1 class="wordmark"><b>Math</b> Paste</h1>
+        </div>
 
         <div class="hero-lede">
             <p>Copy math from any web page and paste it perfectly into your notes, papers and docs.</p>
