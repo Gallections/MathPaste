@@ -47,7 +47,7 @@ export const PROBES: string[] = [
     t`\left\langle V'(X)\right\rangle`, t`\cfrac{1}{1+\cfrac{1}{2}}`, t`\stackrel{\mathcal{F}}{\longleftrightarrow}`,
     t`\mathop{\mathrm K}_{i=1}^{n}`, t`\cancel{5}`, t`\bcancel{5}`, t`\xcancel{ABC}`, t`a \bigm| b`, t`\Bigl| x \Bigr|`,
     t`\mathbf{\hat{e}}_i`, t`\boldsymbol{\dot q}`, t`a \ne 0`, t`a \not= b`, t`50\% \# \& \_ \$`, t`\lim\limits_x f`,
-    t`\oiint_S`, t`\oiiint_V`, t`\Box \hslash \lhd \models \nleqq \backslash`, t`\imath \jmath`,
+    t`\oiint_S`, t`\oiiint_V`, t`\text{\textbraceleft}`, t`\text{\textbraceright x}`, t`\text{50\% \& \$5 \#1 a\_b}`, t`\text{\(\frac a b\)}`, t`\text{if \(x>0\) then}`, t`\Box \hslash \lhd \models \nleqq \backslash`, t`\imath \jmath`,
 ];
 
 describe.each<KatexVersion>(['16', '19'])('KaTeX %s HTML-only round trip', version => {

@@ -331,7 +331,10 @@ function overUnder(el: Element, ctx: Ctx): string {
             if (accent) return `${accent}{${arg(b, ctx)}}`;
         }
     }
-    if (isLimitBase(b)) {
+    // A label on \overbrace/\underbrace is its script: \underbrace{…}_{label}.
+    const inner = b ? unwrap(b) : undefined;
+    const braced = (inner?.localName === 'munder' || inner?.localName === 'mover') && /^[⏟⏞]$/.test(moText(kids(inner)[1]) ?? '');
+    if (isLimitBase(b) || braced) {
         // Producers differ on inline limits (MathJax uses munderover with
         // movablelimits, KaTeX msubsup), so `\limits` can't be inferred here.
         const op = base(b, ctx);

@@ -443,13 +443,24 @@ function fontOf(el: Element): string | null {
 }
 
 /** Text-mode content (`\text{…}`): characters verbatim, nested text fonts kept. */
+const TEXT_ESCAPES: Record<string, string> = {
+    '{': '\\{', '}': '\\}', '%': '\\%', '$': '\\$', '&': '\\&', '#': '\\#', '_': '\\_',
+    '\\': '\\textbackslash{}', '~': '\\textasciitilde{}', '^': '\\textasciicircum{}',
+};
+
 function textContentLatex(el: Element): string {
     let out = '';
     for (const n of Array.from(el.childNodes)) {
-        if (n.nodeType === 3) out += (n.textContent ?? '').replace(/ /g, ' ');
+        // Text-mode specials must be escaped, or a lone brace would not even parse.
+        if (n.nodeType === 3) out += Array.from((n.textContent ?? "").replace(/ /g, " ")).map(ch => TEXT_ESCAPES[ch] ?? ch).join("");
         else if (n.nodeType === 1) {
             const c = n as Element;
             if (c.classList.contains('mspace')) { out += ' '; continue; }
+            // Math nested in text (`\text{\(\frac a b\)}`): convert it as math, don't flatten it.
+            if (c.classList.contains('mathnormal') || c.querySelector(':scope .vlist-t, :scope .mathnormal')) {
+                out += `\\(${nodeToLatex(c, { style: 'text' })}\\)`;
+                continue;
+            }
             const font = Array.from(c.classList).map(k => TEXT_FONT_CMD[k]).find(Boolean);
             const inner = textContentLatex(c);
             out += font ? `${font}{${inner}}` : inner;

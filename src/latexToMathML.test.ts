@@ -146,12 +146,22 @@ describe('latexToMathML — text and delimiters', () => {
         expect(inner('\\text{if}')).toBe('<mtext>if</mtext>');
     });
 
-    it('converts \\left( and \\right) to plain delimiter operators', () => {
-        expect(inner('\\left(x\\right)')).toBe('<mo>(</mo><mi>x</mi><mo>)</mo>');
+    it('converts \\left( … \\right) to one grouped row of delimiter operators', () => {
+        expect(inner('\\left(x\\right)')).toBe('<mrow><mo>(</mo><mi>x</mi><mo>)</mo></mrow>');
     });
 
     it('drops an invisible \\right. delimiter', () => {
-        expect(inner('\\left(x\\right.')).toBe('<mo>(</mo><mi>x</mi>');
+        expect(inner('\\left(x\\right.')).toBe('<mrow><mo>(</mo><mi>x</mi></mrow>');
+    });
+
+    it('applies a script after \\right to the whole group, as TeX does', () => {
+        expect(inner('\\left(x\\right)^2')).toBe('<msup><mrow><mrow><mo>(</mo><mi>x</mi><mo>)</mo></mrow></mrow><mrow><mn>2</mn></mrow></msup>');
+    });
+
+    it('reports text-mode commands inside \\text instead of leaking their names', () => {
+        const r = latexToMathMLReport('\\text{\\OE 50\\%}', false);
+        expect(r.xml).toContain('<mtext>50%</mtext>');
+        expect(r.degraded).toContain('\\OE');
     });
 });
 
@@ -258,4 +268,39 @@ describe('latexToMathML — square brackets', () => {
     function degraded(latex: string) {
         return latexToMathMLReport(latex, false).degraded;
     }
+});
+
+// Silent Word-output errors found by the 2026-12-07 corpus audit (our MathML vs
+// KaTeX's MathML for 6,810 real formulas, counting mismatches with no warning).
+describe('latexToMathML — corpus audit regressions', () => {
+    it('skips whitespace before an unbraced or braced argument', () => {
+        expect(inner(String.raw`\hat a`)).toBe('<mover accent="true"><mrow><mi>a</mi></mrow><mo>^</mo></mover>');
+        expect(inner(String.raw`\sqrt n`)).toBe('<msqrt><mi>n</mi></msqrt>');
+        expect(inner(String.raw`\frac {a} {b}`)).toBe('<mfrac><mi>a</mi><mi>b</mi></mfrac>');
+    });
+
+    it('attaches scripts across whitespace', () => {
+        expect(inner('x ^2')).toBe('<msup><mrow><mi>x</mi></mrow><mrow><mn>2</mn></mrow></msup>');
+    });
+
+    it('makes primes a superscript, combined with a following ^', () => {
+        expect(inner("f'")).toBe('<msup><mrow><mi>f</mi></mrow><mrow><mo>′′</mo></mrow></msup>'.replace('′′', '′'));
+        expect(inner("y''^2")).toBe('<msup><mrow><mi>y</mi></mrow><mrow><mo>′′</mo><mn>2</mn></mrow></msup>');
+    });
+
+    it('maps \phi/\epsilon to the straight forms and the var- forms to the curly ones', () => {
+        expect(inner(String.raw`\phi\varphi\epsilon\varepsilon`)).toBe('<mi>ϕ</mi><mi>φ</mi><mi>ϵ</mi><mi>ε</mi>');
+    });
+
+    it('renders \\| and \\Vert as KaTeX does (∥ U+2225)', () => {
+        expect(inner('\\|f\\|')).toBe('<mo>∥</mo><mi>f</mi><mo>∥</mo>');
+    });
+
+    it('renders ~ as a non-breaking space, not a tilde', () => {
+        expect(inner('a~b')).toBe('<mi>a</mi><mtext> </mtext><mi>b</mi>');
+    });
+
+    it('converts commands inside \operatorname instead of leaking their names', () => {
+        expect(inner(String.raw`\operatorname{log\Gamma}`)).toBe('<mrow><mi>l</mi><mi>o</mi><mi>g</mi><mi>Γ</mi></mrow>');
+    });
 });
