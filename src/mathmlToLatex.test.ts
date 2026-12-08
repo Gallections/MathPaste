@@ -88,7 +88,11 @@ describe('mathmlToLatex — structure', () => {
     it('munder underline accent; otherwise limits with _ / ^', () => {
         expect(tex('<munder><mi>x</mi><mo>_</mo></munder>')).toBe('\\underline{x}');
         expect(tex('<munder><mo>lim</mo><mrow><mi>x</mi><mo>→</mo><mn>0</mn></mrow></munder>')).toBe('\\lim_{x\\to0}');
-        expect(tex('<mover><mo>=</mo><mtext>def</mtext></mover>')).toBe('=^{\\text{def}}');
+        // A brace's label stays its script (regression caught by the suite, 2026-12-07).
+        expect(tex('<munder><munder accent="true"><mrow><mi>a</mi></mrow><mo stretchy="true">⏟</mo></munder><mtext>note</mtext></munder>'))
+            .toBe('\\underbrace{a}_{\\text{note}}');
+        // A relation with text stacked over it is \stackrel, not a superscript (2026-12-07 audit).
+        expect(tex('<mover><mo>=</mo><mtext>def</mtext></mover>')).toBe('\\stackrel{\\text{def}}{=}');
     });
 
     it('mtable without fences → matrix; [ ] → bmatrix; | | → vmatrix', () => {
@@ -241,7 +245,8 @@ describe('mathmlToLatex — valid LaTeX only (review fix round 1)', () => {
         expect(tex('<msup><mi>f</mi><mrow><mo>′</mo><mo>′</mo><mo>′</mo></mrow></msup>')).toBe("f'''");
         expect(tex("<msup><mi>g</mi><mo>'</mo></msup>")).toBe("g'");
         expect(tex('<msubsup><mi>y</mi><mi>i</mi><mo>′</mo></msubsup>')).toBe("y_{i}'");
-        expect(tex('<msup><mi>f</mi><mrow><mo>′</mo><mn>2</mn></mrow></msup>')).toBe("f^{'2}");
+        // y'^2 renders as <msup>y<mrow>′ 2</mrow></msup>; `f^{'2}` would raise the prime twice.
+        expect(tex('<msup><mi>f</mi><mrow><mo>′</mo><mn>2</mn></mrow></msup>')).toBe("f'^{2}");
     });
 
     it('no double superscripts: ° or a lone prime after a scripted piece gets an empty base', () => {

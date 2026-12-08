@@ -8,13 +8,16 @@
     "package": "npm run build && node scripts/package.js",
     "lint": "eslint src/",
     "test": "vitest run",
-    "live-check": "npm run build && node scripts/live-check.mjs"
+    "live-check": "npm run build && node scripts/live-check.mjs",
+    "regression": "node scripts/regression.mjs"
   },
   "devDependencies": {
     "@types/chrome": "^0.0.268",
     "archiver": "^7.0.1",
     "eslint": "^9.0.0",
     "jsdom": "^29.1.1",
+    "katex": "^0.19.1",
+    "katex16": "npm:katex@^0.16.47",
     "lucide-static": "^1.47.0",
     "playwright": "^1.65.2",
     "typescript": "^5.4.0",

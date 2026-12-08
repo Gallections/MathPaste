@@ -45,11 +45,13 @@ function tokenize(src: string): Token[] {
 }
 
 const GREEK: Record<string, string> = {
-    alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε", varepsilon: "ε",
+    // \epsilon/\phi are the straight forms ϵ U+03F5 / ϕ U+03D5, the var- forms the
+    // curly ε U+03B5 / φ U+03C6 (KaTeX, MathJax and unicode-math all agree).
+    alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ϵ", varepsilon: "ε",
     zeta: "ζ", eta: "η", theta: "θ", vartheta: "ϑ", iota: "ι", kappa: "κ",
     lambda: "λ", mu: "μ", nu: "ν", xi: "ξ", pi: "π", varpi: "ϖ", rho: "ρ",
-    varrho: "ϱ", sigma: "σ", varsigma: "ς", tau: "τ", upsilon: "υ", phi: "φ",
-    varphi: "ϕ", chi: "χ", psi: "ψ", omega: "ω",
+    varrho: "ϱ", sigma: "σ", varsigma: "ς", tau: "τ", upsilon: "υ", phi: "ϕ",
+    varphi: "φ", chi: "χ", psi: "ψ", omega: "ω",
     Gamma: "Γ", Delta: "Δ", Theta: "Θ", Lambda: "Λ", Xi: "Ξ", Pi: "Π",
     Sigma: "Σ", Upsilon: "Υ", Phi: "Φ", Psi: "Ψ", Omega: "Ω",
 };
@@ -62,8 +64,8 @@ const SYMBOLS: Record<string, string> = {
     subseteq: "⊆", supseteq: "⊇", cup: "∪", cap: "∩", setminus: "∖",
     emptyset: "∅", wedge: "∧", land: "∧", vee: "∨", lor: "∨", neg: "¬",
     lnot: "¬", forall: "∀", exists: "∃", to: "→", rightarrow: "→",
-    leftarrow: "←", Rightarrow: "⇒", implies: "⇒", Leftarrow: "⇐",
-    Leftrightarrow: "⇔", iff: "⇔", langle: "⟨", rangle: "⟩",
+    leftarrow: "←", Rightarrow: "⇒", implies: "⟹", Leftarrow: "⇐",
+    Leftrightarrow: "⇔", iff: "⟺", langle: "⟨", rangle: "⟩", "|": "∥", Vert: "∥", vert: "|",
     lfloor: "⌊", rfloor: "⌋", lceil: "⌈", rceil: "⌉",
 };
 
@@ -110,6 +112,22 @@ class Parser {
         this.tokens = tokens;
     }
 
+    /** Open `\left` groups; a `\right` ends the innermost one's sequence. */
+    private leftDepth = 0;
+
+    /** The delimiter after `\left`/`\right`/`\middle` as an `<mo>` (empty for `.`). */
+    private delimiter(): string {
+        this.skipSpace();
+        const d = this.next();
+        if (!d) return "";
+        if (d.type === "cmd" && !(d.value in SYMBOLS) && /^[a-zA-Z]/.test(d.value)) {
+            this.degraded.add(`\\${d.value}`); // named delimiter we can't map
+        }
+        const raw = d.type === "cmd" ? (SYMBOLS[d.value] ?? d.value) : d.value;
+        if (raw === ".") return ""; // invisible delimiter
+        return `<mo>${escapeXml(raw)}</mo>`;
+    }
+
     private peek(): Token | undefined { return this.tokens[this.pos]; }
     private next(): Token | undefined { return this.tokens[this.pos++]; }
 
@@ -124,6 +142,7 @@ class Parser {
         while (this.pos < this.tokens.length) {
             const tok = this.peek()!;
             if (tok.type === "rbrace") break;
+            if (tok.type === "cmd" && tok.value === "right" && this.leftDepth > 0) break;
 
             if (tok.type === "char" && /[0-9]/.test(tok.value)) {
                 let digits = "";
@@ -147,8 +166,18 @@ class Parser {
         return parts.join("");
     }
 
-    /** `{...}` group (full sequence) or a single atom — used for command arguments. */
+    /** Skips math-mode whitespace (insignificant in LaTeX). */
+    private skipSpace(): void {
+        while (this.peek()?.type === "char" && /\s/.test(this.peek()!.value)) this.next();
+    }
+
+    /**
+     * `{...}` group (full sequence) or a single atom — used for command
+     * arguments. Whitespace before an argument is skipped, as TeX does:
+     * `\hat a`, `\frac {a} {b}`, `\sqrt n` (2026-12-07 corpus audit).
+     */
     private parseArg(): string {
+        this.skipSpace();
         if (this.peek()?.type === "lbrace") {
             this.next();
             const inner = this.parseSequence();
@@ -168,6 +197,15 @@ class Parser {
             const t = this.next()!;
             if (t.type === "lbrace") { depth++; continue; }
             if (t.type === "rbrace") { depth--; if (depth === 0) break; continue; }
+            if (t.type === "cmd") {
+                // Escaped specials and spaces are their character; any other text-mode
+                // command (\OE, \'{a}, …) can't be rendered here and is reported.
+                if (/^[%$&#_{} ,;:!]$/.test(t.value)) raw += /^[,;:!]$/.test(t.value) ? " " : t.value;
+                else if (this.isReportable(t.value)) this.degraded.add(`\\${t.value}`);
+                // TeX swallows the space after a control word (`\OE 50` → Œ50).
+                if (/^[a-zA-Z]/.test(t.value) && this.peek()?.type === "char" && this.peek()!.value === " ") this.next();
+                continue;
+            }
             raw += t.value;
         }
         return raw;
@@ -178,14 +216,25 @@ class Parser {
         let sub: string | null = null;
         // `\limits` / `\nolimits` only choose where the scripts go; skip them
         // so the scripts still attach to the operator before them.
-        while (this.peek()?.type === "cmd" && (this.peek()!.value === "limits" || this.peek()!.value === "nolimits")) {
-            this.next();
-        }
-        while (this.peek()?.type === "sup" || this.peek()?.type === "sub") {
+        // Whitespace may sit between an atom and its scripts (`x ^2`); look past it.
+        const scriptAhead = () => {
+            let i = this.pos;
+            while (this.tokens[i]?.type === "char" && /\s/.test(this.tokens[i].value)) i++;
+            const t = this.tokens[i];
+            return t && (t.type === "sup" || t.type === "sub" || (t.type === "char" && t.value === "'")
+                || (t.type === "cmd" && (t.value === "limits" || t.value === "nolimits")));
+        };
+        let primes = "";
+        while (scriptAhead()) {
+            this.skipSpace();
             const t = this.next()!;
-            if (t.type === "sup") sup = this.parseArg();
+            if (t.type === "cmd") continue;
+            // f' is f with a prime superscript (′), combined with any ^{…} that follows.
+            if (t.type === "char") primes += "′";
+            else if (t.type === "sup") sup = this.parseArg();
             else sub = this.parseArg();
         }
+        if (primes) sup = `<mo>${primes}</mo>${sup ?? ""}`;
         if (sup === null && sub === null) return atom.xml;
 
         if (atom.naryChar) {
@@ -219,6 +268,9 @@ class Parser {
             const v = tok.value;
             if (/[a-zA-Z]/.test(v)) return { xml: `<mi>${escapeXml(v)}</mi>` };
             if (/[0-9]/.test(v)) return { xml: `<mn>${v}</mn>` };
+            if (v === "~") return { xml: `<mtext> </mtext>` }; // TeX's tie: a non-breaking space
+            if (v === "'") return { xml: `<mo>′</mo>` };
+            if (v === "*") return { xml: `<mo>∗</mo>` }; // TeX's * is the asterisk operator
             return { xml: `<mo>${escapeXml(v)}</mo>` };
         }
 
@@ -257,7 +309,22 @@ class Parser {
         if (name in NARY_OPS) return { xml: `<mo>${NARY_OPS[name]}</mo>`, naryChar: NARY_OPS[name] };
         if (FUNCTION_NAMES.has(name)) return { xml: `<mi>${escapeXml(name)}</mi>` };
 
-        if (name === "text" || name === "mathrm" || name === "operatorname") {
+        if (name === "operatorname" || name === "mathrm") {
+            // \operatorname* only moves limits; the star is not content.
+            if (name === "operatorname" && this.peek()?.type === "char" && this.peek()!.value === "*") this.next();
+            // Commands inside (\operatorname{log\Gamma}) must convert, not leak as letters.
+            this.skipSpace();
+            const start = this.pos;
+            const raw = this.readRawBraceText();
+            const hasCommand = this.tokens.slice(start, this.pos).some(t => t.type === "cmd");
+            if (hasCommand) {
+                this.pos = start;
+                return { xml: `<mrow>${this.parseArg()}</mrow>` };
+            }
+            return { xml: `<mtext>${escapeXml(raw)}</mtext>` };
+        }
+        if (name === "text") {
+            this.skipSpace();
             return { xml: `<mtext>${escapeXml(this.readRawBraceText())}</mtext>` };
         }
         // Font-styling commands: best-effort — keep the content, drop the styling.
@@ -269,16 +336,21 @@ class Parser {
             const content = this.parseArg();
             return { xml: `<mover accent="true"><mrow>${content}</mrow><mo>${ACCENT_CHAR[name]}</mo></mover>` };
         }
-        if (name === "left" || name === "right") {
-            const d = this.next();
-            if (!d) return { xml: "" };
-            if (d.type === "cmd" && !(d.value in SYMBOLS) && /^[a-zA-Z]/.test(d.value)) {
-                this.degraded.add(`\\${d.value}`); // named delimiter we can't map
+        if (name === "left") {
+            // \left … \right is one group, so a following script applies to all of it
+            // (`\left(x\right)^2`), as in TeX.
+            const open = this.delimiter();
+            this.leftDepth++;
+            const body = this.parseSequence();
+            this.leftDepth--;
+            let close = "";
+            if (this.peek()?.type === "cmd" && this.peek()!.value === "right") {
+                this.next();
+                close = this.delimiter();
             }
-            const raw = d.type === "cmd" ? (SYMBOLS[d.value] ?? d.value) : d.value;
-            if (raw === ".") return { xml: "" }; // invisible delimiter
-            return { xml: `<mo>${escapeXml(raw)}</mo>` };
+            return { xml: `<mrow>${open}${body}${close}</mrow>` };
         }
+        if (name === "right" || name === "middle") return { xml: this.delimiter() }; // \middle, or an unmatched \right
         if (name === "begin" || name === "end") {
             // Environments (matrices, aligned, ...) aren't supported. Drop just
             // the environment-name argument so it isn't mangled into stray
