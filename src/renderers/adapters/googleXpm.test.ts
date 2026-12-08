@@ -77,6 +77,30 @@ describe('Google AI fixture', () => {
         expect(extractHit(ms[0])).toMatchObject({ latex: 'x', isBlock: true });
     });
 
+    // Live 2026-12-07 (Fourier's-law answer): Google labels short symbols that
+    // flow inside a sentence `data-xpm-math-type="block"` too, but lays them
+    // out `display: inline-block`; real display equations are `inline-flex`
+    // with a horizontal scroller.
+    it('a "block" root laid out inline-block inside prose is inline', () => {
+        const ms = matches(`<div data-xpm-copy-root data-xpm-math-type="block" style="position: relative; direction: ltr;display: inline-block;">${chunk('q')}</div>`);
+        expect(extractHit(ms[0])).toMatchObject({ latex: 'q', isBlock: false });
+    });
+
+    it('a "block" root laid out inline-flex (the display scroller) stays block', () => {
+        const ms = matches(`<div data-xpm-copy-root data-xpm-math-type="block" style="position: relative; direction: ltr;display: inline-flex; max-width: 100%; overflow-x: auto;">${chunk('q=-k')}</div>`);
+        expect(extractHit(ms[0])).toMatchObject({ isBlock: true });
+    });
+
+    it("Google's text-mode dot accent becomes \\dot in math, but not inside \\text", () => {
+        const ms = matches(`<div data-xpm-copy-root data-xpm-math-type="inline">${chunk('\\.{Q}=\\text{\\.{a}} \\.Q')}</div>`);
+        expect(extractHit(ms[0])!.latex).toBe('\\dot{Q}=\\text{\\.{a}} \\dot Q');
+    });
+
+    it('dot rewriting leaves other escapes, nested \\text braces and a trailing backslash intact', () => {
+        const ms = matches(`<div data-xpm-copy-root data-xpm-math-type="inline">${chunk('\\.{x}\\{\\text{a{b}\\.c} \\. \\')}</div>`);
+        expect(extractHit(ms[0])!.latex).toBe('\\dot{x}\\{\\text{a{b}\\.c} \\dot \\');
+    });
+
     it('rootOf maps chunks, images and the root itself to the copy root', () => {
         document.body.innerHTML = fixture;
         const root = document.querySelector('.fixture-inline [data-xpm-copy-root]')!;
