@@ -12,6 +12,15 @@ function katex(baseInner: string): HTMLElement {
     return parse(`<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base">${baseInner}</span></span></span>`);
 }
 
+/**
+ * Same shell in display mode. Hand-trimmed fraction fixtures carry no
+ * `.sizing … mtight` wrapper on the numerator, which real KaTeX only emits for
+ * a display-style \frac (inline \frac numerators are always script-size).
+ */
+function katexDisplay(baseInner: string): HTMLElement {
+    return parse(`<span class="katex-display"><span class="katex"><span class="katex-html" aria-hidden="true"><span class="base">${baseInner}</span></span></span></span>`);
+}
+
 describe('katexHtmlToLatex', () => {
     it('reconstructs a single digit', () => {
         expect(katexHtmlToLatex(katex('<span class="mord">3</span>'))).toBe('3');
@@ -100,7 +109,7 @@ describe('katexHtmlToLatex', () => {
         // annotation anywhere in the DOM) — the exact bug this module exists
         // to work around. Numerator "d" sits at a more negative `top`
         // (higher on screen) than denominator "dx".
-        const html = katex(
+        const html = katexDisplay(
             '<span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3714em;">' +
             '<span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span>' +
             '<span class="mord"><span class="mord mathnormal">d</span></span></span>' +
@@ -164,7 +173,7 @@ describe('katexHtmlToLatex', () => {
             `<span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="mord">${num}</span></span>` +
             `<span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord">${den}</span></span>` +
             `</span></span></span></span>`;
-        const html = katex(
+        const html = katexDisplay(
             frac('<span class="mord mathnormal">d</span>', '<span class="mord mathnormal">d</span><span class="mord mathnormal">x</span>') +
             '<span class="mopen">(</span>' +
             exp('x', '3') +

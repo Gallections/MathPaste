@@ -15,6 +15,8 @@
     "archiver": "^7.0.1",
     "eslint": "^9.0.0",
     "jsdom": "^29.1.1",
+    "katex": "^0.19.1",
+    "katex16": "npm:katex@^0.16.47",
     "lucide-static": "^1.47.0",
     "playwright": "^1.65.2",
     "typescript": "^5.4.0",
