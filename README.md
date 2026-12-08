@@ -2,14 +2,23 @@
 
 [![Available on the Chrome Web Store](https://img.shields.io/badge/Chrome%20Web%20Store-Install%20Math%20Paste-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/math-paste/klkkpojhdgbmkelmimcceifbpknnimoi)
 
-Copy math equations from AI conversations and paste them perfectly formatted into Obsidian, LaTeX, Word, and more!
+Copy math from any web page and paste it perfectly into your notes, papers and docs: Obsidian, LaTeX, Typst, Word and more.
 
-Math Paste intercepts copy events on AI chatbots and math-heavy websites (ChatGPT, Claude, Wikipedia, arXiv, Stack Exchange, and many more) and recovers the exact LaTeX behind the rendered equations, converting it into the format your notebook app expects — no manual reformatting needed.
+Math Paste turns the equations you copy back into the real math behind them, in the format your app expects. It works on AI chatbots, Wikipedia, arXiv, Stack Exchange, Google AI Mode and any other page that renders math with KaTeX, MathJax or MathML.
+
+**Highlights**
+- **Exact LaTeX, not a lookalike.** It reads the source behind each equation. When a page doesn't keep one, it rebuilds the LaTeX from the rendered math, checked against thousands of real equations (`npm run regression`).
+- **Copy whole answers.** Paragraphs, lists, bold text and line breaks come along with the math; citation chips and hidden page clutter stay behind.
+- **Sloppy selections still work.** Start or end mid-equation and you still get the whole equation.
+- **Site shortcuts expanded.** Custom commands such as ProofWiki's `\R` become standard LaTeX.
+- **Real Word equations.** The Word format pastes native, editable equations.
+- **Honest about edge cases.** Approximated or unconverted equations are flagged on the pill, never passed off as exact.
+- **Nine output formats**, switchable in one click.
 
 **How it works:**
-1. Open any supported chatbot or math website in Chrome
+1. Open any page with math in Chrome
 2. Hover over the floating pill to pick your target format
-3. Copy math from the page as usual
+3. Copy as usual: one equation, a paragraph, or a whole answer
 4. Paste — it's already formatted correctly
 
 Lightweight, zero external dependencies, and fully isolated so it never interferes with the page.
@@ -75,11 +84,11 @@ npm run build
 ## Usage
 
 ### User Guide
-1. Open ChatGPT, Claude, Wikipedia, arXiv, or another supported site in Chrome.
+1. Open any page with math in Chrome: ChatGPT, Claude, Wikipedia, arXiv, Stack Exchange, Google AI Mode and more.
 2. The Math Paste floating pill appears automatically near the top-right corner. Drag it anywhere on the page if it's in the way.
 3. Hover over the pill to open the format selector panel.
 4. Select your target format (Obsidian, LaTeX, Word, etc.). Your choice is remembered across tabs and sessions.
-5. Copy rendered math from the page — Math Paste intercepts the copy and reformats it automatically. Partial selections that cut through an equation are reconstructed so the math still comes through intact.
+5. Copy from the page — a single equation or a whole answer. Math Paste converts every equation in the selection and keeps the surrounding text, lists and line breaks. Partial selections that cut through an equation still yield the whole equation.
 6. Paste into your notebook app. The math will be formatted correctly.
 7. Press **`Alt+Shift+M`** to turn math conversion on/off.
 
@@ -89,12 +98,11 @@ Click the Math Paste icon in the Chrome toolbar to open the popup. From there yo
 - **Math Paste** — turn math conversion on/off (same as `Alt+Shift+M`).
 - **Floating pill** — show or hide the on-page format picker.
 
-### Switching Tabs
-Math Paste auto-injects when you switch to a new tab — no refresh needed.
+### Already-Open Tabs
+Math Paste connects to tabs that are already open when you install or reload it — no refresh needed. It can't run on Chrome's own pages (`chrome://`), the Chrome Web Store, built-in PDF viewers, or local files.
 
 ### Common Issues
-- If the extension stops responding, reload it from `chrome://extensions/`.
-- Refresh the current page after reloading the extension.
+- If the extension stops responding, reload it from `chrome://extensions/`; open tabs reconnect on their own.
 - If the pill is gone, check that **Floating pill** is enabled in the popup's Settings (the pill's ✕ only hides it on the current page).
 - If copies come through unconverted, make sure **Math Paste** is enabled in Settings — `Alt+Shift+M` may have turned it off.
 
@@ -111,7 +119,7 @@ Math Paste recognises the renderer behind the equations, so it works on any site
 | MathML with TeX source | arXiv HTML (LaTeXML), nLab (itex), GitHub |
 | MathJax 2 | Stack Exchange network (Math SE, MathOverflow, Physics SE, and more), SciPy docs |
 | Wikipedia | Wikipedia and other MediaWiki math |
-| Google AI Mode | Google search AI answers |
+| Google AI Mode | Google search AI answers and AI Overviews |
 | MathJax 4 | ProofWiki, LibreTexts, Paul's Online Notes, Overleaf docs |
 | MathJax 3 | Jupyter Book, many blogs (read through a small in-page helper) |
 | Image math | WordPress.com, CodeCogs, QuickLaTeX images |
