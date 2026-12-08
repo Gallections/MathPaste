@@ -147,8 +147,10 @@ describe('copy pipeline', () => {
     const PROSE_2 = '.  This is often given by the Jacobian matrix, and while the Jacobian is very useful in computation, '
         + 'it was not at all clear to me how it generalises the ordinary derivative, until I saw the proof that it '
         + 'satisfies the coordinate-free definition of a derivative at a point.  Namely, the map ';
-    const EXPECTED = `${PROSE_1}${INLINE_1}${PROSE_2}${INLINE_2} such that${DISPLAY_1}
-`;
+    // The display equation's block container puts it on its own line, as the page shows it.
+    const EXPECTED = `${PROSE_1}${INLINE_1}${PROSE_2}${INLINE_2} such that
+
+${DISPLAY_1}`;
 
     it('LaTeX copy of the whole fixture is exactly prose + each source once, no script/preview leak', async () => {
         const out = await copyWith('math_paste_LaTex', fixture);
@@ -159,7 +161,10 @@ describe('copy pipeline', () => {
 
     it('LaTeX copy of a paragraph with an unrelated tail keeps the text around the equations', async () => {
         const out = await copyWith('math_paste_LaTex', `<p>before ${fixture} after</p>`);
-        expect(out.plain).toBe(`before ${EXPECTED} after`);
+        expect(out.plain).toBe(`before
+
+${EXPECTED}
+after`);
     });
 
     it('Word copy yields OMML for every equation and no leaked source text', async () => {
@@ -250,7 +255,7 @@ describe.each([
 
     it('LaTeX copy has no glyph leak', async () => {
         const out = await copyWith('math_paste_LaTex', html);
-        expect(out.plain.replace(/\s+/g, ' ').trim()).toBe('so x theny^2');
+        expect(out.plain.replace(/\s+/g, ' ').trim()).toBe('so x then y^2');
     });
 });
 

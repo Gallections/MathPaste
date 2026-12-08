@@ -154,6 +154,14 @@ describe('copy pipeline', () => {
         expect(out.plain).not.toContain('end-fraction');
     });
 
+    it('plain text keeps list items on separate lines (live, 2026-12-07)', async () => {
+        const root = (tex: string) => `<span><span><div data-xpm-copy-root data-xpm-math-type="block" style="position: relative; direction: ltr;display: inline-block;">${chunk(tex)}</div>⁠</span></span>`;
+        const out = await copyWith('math_paste_Obsidian',
+            `<ul><li><span><strong>Differential form:</strong> ${root('q')} is flux (W/m²), k is conductivity (K/m).</span></li>`
+            + `<li><span>1D rate: ${root('\\dot{Q}')}, where A is area (m²).</span></li></ul>`);
+        expect(out.plain).toBe('Differential form: $q$⁠ is flux (W/m²), k is conductivity (K/m).\n1D rate: $\\dot{Q}$⁠, where A is area (m²).');
+    });
+
     it('Word copy converts via LaTeX, without the spoken-text <math> leaking', async () => {
         const out = await copyWith('math_paste_Word', fixture);
         expect(out.prevented).toBe(true);
