@@ -29,6 +29,8 @@ interface Ctx {
     degraded: string[];
     /** `mathvariant` inherited from an enclosing `mstyle`. */
     variant: string | null;
+    /** Display style in effect (`<math display="block">`, `mstyle displaystyle`). */
+    display: boolean;
 }
 
 /** Function application, invisible times / separator / plus: no LaTeX output. */
@@ -60,12 +62,38 @@ const VARIANTS: Record<string, string> = {
 const OVER_ACCENTS: Record<string, string> = {
     '^': '\\hat', 'ˆ': '\\hat', '̂': '\\hat', '~': '\\tilde', '˜': '\\tilde', '̃': '\\tilde',
     '¯': '\\overline', '‾': '\\overline', '̅': '\\overline', '→': '\\vec', '⃗': '\\vec',
-    '˙': '\\dot', '¨': '\\ddot', 'ˇ': '\\check', '˘': '\\breve', '´': '\\acute', '`': '\\grave',
-    '⏞': '\\overbrace',
+    'ˉ': '\\bar', '˙': '\\dot', '¨': '\\ddot', 'ˇ': '\\check', '˘': '\\breve', '´': '\\acute', 'ˊ': '\\acute',
+    '`': '\\grave', 'ˋ': '\\grave', '˚': '\\mathring', '⏞': '\\overbrace',
+};
+
+/** Stretchy (`stretchy="true"`) accents are the wide forms. */
+const WIDE_OVER_ACCENTS: Record<string, string> = {
+    '^': '\\widehat', 'ˆ': '\\widehat', '~': '\\widetilde', '˜': '\\widetilde', 'ˇ': '\\widecheck',
+    '‾': '\\overline', '¯': '\\overline', '→': '\\overrightarrow', '←': '\\overleftarrow',
+    '↔': '\\overleftrightarrow', '⇒': '\\Overrightarrow', '⏞': '\\overbrace', '⏠': '\\overgroup',
 };
 
 const UNDER_ACCENTS: Record<string, string> = {
     '_': '\\underline', '‾': '\\underline', '¯': '\\underline', '̲': '\\underline', '⏟': '\\underbrace',
+    '←': '\\underleftarrow', '→': '\\underrightarrow', '↔': '\\underleftrightarrow', '⏡': '\\undergroup',
+};
+
+/** Operators whose under/over scripts are limits (written `_{}^{}`), not `\underset`/`\overset`. */
+const LIMIT_BASES = new Set(['∑', '∏', '∐', '⋃', '⋂', '⨁', '⨂', '⨀', '⨄', '⨆', '⋁', '⋀', '∫', '∬', '∭', '∮', '∯', '∰']);
+
+/** Delimiter glyph → LaTeX for `\left`/`\right`/`\big`. */
+const DELIMS: Record<string, string> = {
+    '': '.', '(': '(', ')': ')', '[': '[', ']': ']', '{': '\\{', '}': '\\}', '|': '|', '∣': '|',
+    '‖': '\\|', '∥': '\\|', '⟨': '\\langle', '⟩': '\\rangle', '〈': '\\langle', '〉': '\\rangle',
+    '⌊': '\\lfloor', '⌋': '\\rfloor', '⌈': '\\lceil', '⌉': '\\rceil', '/': '/', '\\': '\\backslash',
+    '↑': '\\uparrow', '↓': '\\downarrow', '⇑': '\\Uparrow', '⇓': '\\Downarrow',
+};
+const OPENING = new Set(['(', '[', '{', '⟨', '〈', '⌊', '⌈']);
+const BIG_SIZES: Record<string, string> = { '1.2em': '\\big', '1.8em': '\\Big', '2.4em': '\\bigg', '3em': '\\Bigg', '3.0em': '\\Bigg' };
+
+const TEXT_VARIANTS: Record<string, string> = {
+    'bold': '\\textbf', 'italic': '\\textit', 'sans-serif': '\\textsf', 'monospace': '\\texttt',
+    'bold-italic': '\\textbf', 'bold-sans-serif': '\\textsf',
 };
 
 /** Opening fence → matrix environment, with the closing fence it needs. */
@@ -73,7 +101,9 @@ const FENCED_ENVS: Record<string, { close: string; env: string }> = {
     '(': { close: ')', env: 'pmatrix' },
     '[': { close: ']', env: 'bmatrix' },
     '|': { close: '|', env: 'vmatrix' },
+    '∣': { close: '∣', env: 'vmatrix' },
     '‖': { close: '‖', env: 'Vmatrix' },
+    '∥': { close: '∥', env: 'Vmatrix' },
     '{': { close: '}', env: 'Bmatrix' },
 };
 
@@ -160,6 +190,9 @@ function variantOf(el: Element, ctx: Ctx): string | null {
 }
 
 function identifier(el: Element, ctx: Ctx): string {
+    // KaTeX wraps whole constructs in token elements (`<mi><mover>…</mover></mi>`
+    // for \boldsymbol{\dot q}, \overset): convert the structure, not its text.
+    if (el.children.length) return row(kids(el), ctx);
     const raw = collapse(el.textContent).trim();
     const variant = variantOf(el, ctx);
     if (raw.length > 1 && /^[A-Za-z]+$/.test(raw)) {
@@ -170,8 +203,15 @@ function identifier(el: Element, ctx: Ctx): string {
 }
 
 function operator(el: Element, ctx: Ctx): string {
+    if (Array.from(el.children).some(c => c.localName !== 'mtext')) return row(kids(el).filter(c => c.localName !== 'mtext'), ctx);
     const raw = collapse(el.textContent).trim();
     if (FUNCTIONS.has(raw)) return `\\${raw}`;
+    // \bigl( / \Bigm| …: a fixed-size delimiter.
+    const size = BIG_SIZES[el.getAttribute('minsize') ?? ''];
+    if (size && el.getAttribute('minsize') === el.getAttribute('maxsize') && DELIMS[raw] !== undefined) {
+        const side = el.getAttribute('fence') === 'false' ? 'm' : OPENING.has(raw) ? 'l' : 'r';
+        return `${size}${side}${DELIMS[raw]}`;
+    }
     const variant = el.getAttribute('mathvariant') ?? ctx.variant;
     return wrapVariant(variant === 'normal' ? null : variant, mapChars(raw));
 }
@@ -182,11 +222,12 @@ function number(el: Element, ctx: Ctx): string {
 }
 
 function text(el: Element, quote = ''): string {
-    const raw = collapse(el.textContent);
+    const raw = collapse(Array.from(el.textContent ?? '').filter(ch => !INVISIBLE.has(ch)).join(''));
     if (!raw) return '';
     if (!raw.trim() && !quote) return '\\ ';
     const body = Array.from(raw).map(ch => TEXT_ESCAPES[ch] ?? ch).join('');
-    return `\\text{${quote}${body}${quote}}`;
+    const cmd = TEXT_VARIANTS[el.getAttribute('mathvariant') ?? ''] ?? '\\text';
+    return `${cmd}{${quote}${body}${quote}}`;
 }
 
 function spaceWidth(width: string | null): number {
@@ -240,7 +281,10 @@ function arg(el: Element | undefined, ctx: Ctx): string {
 function scripts(b: string, sub: string | null, sup: string | null): string {
     // MathJax writes f' as <msup><mi>f</mi><mo>′</mo></msup>: `f^{'}` would be a
     // second-level prime, so prime-only superscripts attach directly.
-    const supPart = sup === null ? '' : isPrimes(sup) ? sup : `^{${sup}}`;
+    // A prime followed by more superscript (y'^2 → <msup>y <mrow>′ 2</mrow></msup>)
+    // keeps the prime on the base: `y'^{2}`, not `y^{'2}` (a doubly raised prime).
+    const lead = sup === null ? '' : /^'+/.exec(sup)?.[0] ?? '';
+    const supPart = sup === null ? '' : isPrimes(sup) ? sup : lead ? `${lead}^{${sup.slice(lead.length)}}` : `^{${sup}}`;
     return b + (sub !== null ? `_{${sub}}` : '') + supPart;
 }
 
@@ -257,28 +301,75 @@ function unwrap(el: Element): Element {
     return cur;
 }
 
+/** True when `el` is a big operator or a `\lim`-like function, whose under/over scripts are limits. */
+function isLimitBase(el: Element | undefined): boolean {
+    if (!el) return false;
+    const inner = unwrap(el);
+    const raw = collapse(inner.textContent).replace(/[\s⁡]/g, '');
+    if (inner.localName === 'mo' && (LIMIT_BASES.has(raw) || inner.getAttribute('largeop') === 'true' || inner.getAttribute('movablelimits') === 'true')) return true;
+    return FUNCTIONS.has(raw) || /^(lim|liminf|limsup|max|min|sup|inf|det|gcd|Pr|argmax|argmin)$/.test(raw);
+}
+
+/** True when `el` is a lone relation/arrow operator (the base of \stackrel). */
+function isRelationBase(el: Element | undefined): boolean {
+    if (!el) return false;
+    const inner = unwrap(el);
+    return inner.localName === 'mo' && !isLimitBase(inner);
+}
+
 function overUnder(el: Element, ctx: Ctx): string {
     const [b, first, second] = kids(el);
     const name = el.localName;
     if (name === 'mover' || name === 'munder') {
-        const accents = name === 'mover' ? OVER_ACCENTS : UNDER_ACCENTS;
         const mark = moText(first);
-        if (mark !== null && accents[mark]) return `${accents[mark]}{${arg(b, ctx)}}`;
-        return name === 'mover'
-            ? scripts(base(b, ctx), null, arg(first, ctx))
-            : scripts(base(b, ctx), arg(first, ctx), null);
+        if (mark !== null) {
+            const markEl = unwrap(first);
+            const stretchy = markEl.getAttribute('stretchy') === 'true';
+            const accent = name === 'mover'
+                ? (stretchy ? WIDE_OVER_ACCENTS[mark] : undefined) ?? OVER_ACCENTS[mark]
+                : UNDER_ACCENTS[mark];
+            if (accent) return `${accent}{${arg(b, ctx)}}`;
+        }
     }
-    return scripts(base(b, ctx), arg(first, ctx), arg(second, ctx));
+    if (isLimitBase(b)) {
+        // Producers differ on inline limits (MathJax uses munderover with
+        // movablelimits, KaTeX msubsup), so `\limits` can't be inferred here.
+        const op = base(b, ctx);
+        if (name === 'mover') return scripts(op, null, arg(first, ctx));
+        if (name === 'munder') return scripts(op, arg(first, ctx), null);
+        return scripts(op, arg(first, ctx), arg(second, ctx));
+    }
+    if (name === 'mover') {
+        const cmd = isRelationBase(b) ? '\\stackrel' : '\\overset';
+        return `${cmd}{${arg(first, ctx)}}{${arg(b, ctx)}}`;
+    }
+    if (name === 'munder') return `\\underset{${arg(first, ctx)}}{${arg(b, ctx)}}`;
+    return `\\overset{${arg(second, ctx)}}{\\underset{${arg(first, ctx)}}{${arg(b, ctx)}}}`;
 }
 
-function table(el: Element, ctx: Ctx, env = 'matrix'): string {
-    const rows: string[] = [];
-    for (const tr of kids(el)) {
-        if (tr.localName !== 'mtr' && tr.localName !== 'mlabeledtr') continue;
+function table(el: Element, ctx: Ctx, env?: string): string {
+    const trs = kids(el).filter(tr => tr.localName === 'mtr' || tr.localName === 'mlabeledtr');
+    const cellsOf = (tr: Element) => {
         const cells = kids(tr).filter(td => td.localName === 'mtd');
         if (tr.localName === 'mlabeledtr') cells.shift();
-        rows.push(cells.map(td => row(kids(td), ctx)).join(' & '));
+        return cells;
+    };
+    // KaTeX pads display environments with glue and equation-number cells
+    // (`mtr-glue`, `mml-eqn-num`): columns empty in every row are dropped.
+    const width = trs.reduce((m, tr) => Math.max(m, cellsOf(tr).length), 0);
+    const keep = Array.from({ length: width }, (_, c) => trs.some(tr => (cellsOf(tr)[c]?.textContent ?? '').trim() !== ''
+        || !!cellsOf(tr)[c]?.querySelector('mspace, mfrac, msqrt')));
+    if (!env) {
+        // Right/left alternating columns are an aligned block; matrices centre theirs.
+        const aligns = (el.getAttribute('columnalign') ?? '').trim().split(/\s+/).filter(Boolean);
+        const kept = keep.filter(Boolean).length;
+        env = aligns.length && aligns.every((a, i) => a === (i % 2 === 0 ? 'right' : 'left')) ? 'aligned'
+            : aligns.length === 1 && aligns[0] === 'center' && kept === 1 && trs.length > 1 && keep.length > 1 ? 'gathered'
+                : 'matrix';
     }
+    // aligned/gathered/cases set display style in their cells themselves.
+    const cellCtx: Ctx = env === 'aligned' || env === 'gathered' ? { ...ctx, display: true } : ctx;
+    const rows = trs.map(tr => cellsOf(tr).filter((_, c) => keep[c]).map(td => row(kids(td), cellCtx)).join(' & '));
     // `\\` looks past spaces for `*` or `[len]`: a row starting with either
     // gets an empty group first, so it can't be read as the break's argument.
     const body = rows.map((r, i) => i === 0 ? r : (/^\s*[[*]/.test(r) ? ' \\\\ {}' : ' \\\\ ') + r).join('');
@@ -333,6 +424,86 @@ function fenced(el: Element, ctx: Ctx): string {
     return cat(parts);
 }
 
+const isFence = (el: Element | undefined): el is Element =>
+    el?.localName === 'mo' && el.getAttribute('fence') === 'true' && !el.hasAttribute('minsize');
+
+/**
+ * An `mrow` opened and closed by `fence="true"` operators is `\left…\right`
+ * (inner fences are `\middle`). A zero-thickness fraction between the fences
+ * is a binomial-style `\genfrac` (`\binom` for parentheses). Null otherwise.
+ */
+function fencedRow(el: Element, ctx: Ctx): string | null {
+    const c = kids(el);
+    if (c.length < 2 || !isFence(c[0]) || !isFence(c[c.length - 1])) return null;
+    const open = collapse(c[0].textContent).trim();
+    const close = collapse(c[c.length - 1].textContent).trim();
+    if (DELIMS[open] === undefined || DELIMS[close] === undefined) return null;
+    const inner = c.slice(1, -1);
+    if (inner.length === 1 && tableIn(inner[0])) return null; // matrix environments handle these
+    const frac = inner.length === 1 ? unwrap(inner[0]) : null;
+    if (frac?.localName === 'mfrac' && /^0(\.0*)?([a-z]+)?$/.test(frac.getAttribute('linethickness')?.trim() ?? '')) {
+        const [n, d] = kids(frac);
+        if (open === '(' && close === ')') return `\\binom{${arg(n, ctx)}}{${arg(d, ctx)}}`;
+        return `\\genfrac{${DELIMS[open] === '.' ? '' : DELIMS[open]}}{${DELIMS[close] === '.' ? '' : DELIMS[close]}}{0pt}{}{${arg(n, ctx)}}{${arg(d, ctx)}}`;
+    }
+    const parts = inner.map(k => {
+        const t = collapse(k.textContent).trim();
+        return isFence(k) && DELIMS[t] !== undefined ? `\\middle${DELIMS[t]}` : null;
+    });
+    if (parts.every(p => p === null)) {
+        return cat([`\\left${DELIMS[open]}`, row(inner, ctx), `\\right${DELIMS[close]}`]);
+    }
+    const pieces: string[] = [`\\left${DELIMS[open]}`];
+    let run: Element[] = [];
+    inner.forEach((k, i) => {
+        if (parts[i] === null) { run.push(k); return; }
+        pieces.push(row(run, ctx), parts[i]!);
+        run = [];
+    });
+    pieces.push(row(run, ctx), `\\right${DELIMS[close]}`);
+    return cat(pieces);
+}
+
+/**
+ * True when `el` is the formula's only content (an outer wrapper, as
+ * MediaWiki/MathJax emit around everything): its style sets the context
+ * rather than switching it.
+ */
+function isWholeFormula(el: Element): boolean {
+    for (let cur: Element = el; cur.localName !== 'math'; ) {
+        const parent = cur.parentElement;
+        if (!parent || !['mrow', 'semantics', 'math'].includes(parent.localName)) return false;
+        if (kids(parent).filter(k => !k.localName.startsWith('annotation')).length !== 1) return false;
+        cur = parent;
+    }
+    return true;
+}
+
+/**
+ * `mstyle displaystyle` changes: on a lone fraction or binomial it is
+ * `\dfrac`/`\tfrac`/`\dbinom`/`\tbinom`; elsewhere `\displaystyle`/`\textstyle`.
+ * No output when the style already matches the context.
+ */
+function styled(el: Element, ctx: Ctx): string {
+    const variant = el.getAttribute('mathvariant');
+    const ds = el.getAttribute('displaystyle');
+    const level = el.getAttribute('scriptlevel');
+    const display = ds === null ? ctx.display : ds === 'true';
+    const inner: Ctx = { ...ctx, display, ...(variant ? { variant } : {}) };
+    const body = row(kids(el), inner);
+    if (ds === null || display === ctx.display || (level !== null && level !== '0')) {
+        if (level === '1' && ds === 'false') return `{\\scriptstyle ${body}}`;
+        if (level === '2' && ds === 'false') return `{\\scriptscriptstyle ${body}}`;
+        return body;
+    }
+    const only = kids(el).length === 1 ? unwrap(kids(el)[0]) : null;
+    if (only?.localName === 'mfrac' && /^\\frac\{/.test(body)) return body.replace(/^\\frac/, display ? '\\dfrac' : '\\tfrac');
+    if (/^\\binom\{/.test(body) && only?.localName === 'mrow') return body.replace(/^\\binom/, display ? '\\dbinom' : '\\tbinom');
+    // An outer wrapper around the whole formula sets the context instead of switching it.
+    if (isWholeFormula(el)) return body;
+    return `{${display ? '\\displaystyle' : '\\textstyle'} ${body}}`;
+}
+
 function degrade(el: Element, ctx: Ctx): string {
     if (!ctx.degraded.includes(el.localName)) ctx.degraded.push(el.localName);
     return mapChars(el.textContent ?? '');
@@ -341,16 +512,15 @@ function degrade(el: Element, ctx: Ctx): string {
 function convert(el: Element, ctx: Ctx): string {
     const c = kids(el);
     switch (el.localName) {
-        case 'math':
         case 'mrow':
+            return fencedRow(el, ctx) ?? row(c, ctx);
+        case 'math':
         case 'mpadded':
         case 'mtd':
         case 'mtr':
             return row(c, ctx);
-        case 'mstyle': {
-            const variant = el.getAttribute('mathvariant');
-            return row(c, variant ? { ...ctx, variant } : ctx);
-        }
+        case 'mstyle':
+            return styled(el, ctx);
         case 'semantics':
             return c[0] ? convert(c[0], ctx) : '';
         case 'annotation':
@@ -418,6 +588,8 @@ export function conversionNotes(degraded: string[]): string[] {
 
 /** Approximate LaTeX for a presentation-MathML element (usually `<math>`). */
 export function mathmlToLatex(math: Element): MathmlLatex {
-    const ctx: Ctx = { degraded: [], variant: null };
-    return { latex: convert(math, ctx).trim(), degraded: ctx.degraded };
+    const ctx: Ctx = { degraded: [], variant: null, display: math.getAttribute('display') === 'block' };
+    // Trim, but keep an escaped trailing space (`\ `) whole — a bare `\` would not compile.
+    const latex = convert(math, ctx).replace(/^\s+/, '').replace(/(\\ )?\s*$/, (_m, esc) => esc ?? '');
+    return { latex, degraded: ctx.degraded };
 }
