@@ -68,6 +68,33 @@ describe('katexHtmlToLatex', () => {
         expect(katexHtmlToLatex(html)).toBe('x_{1}');
     });
 
+    // Real KaTeX 0.19.1 output (captured live from katex.org via katex.render):
+    // every script sits in a vlist entry whose `top` is measured from the top
+    // of a 2.7em `.pstrut`, so a lowered subscript still has a large negative
+    // `top` (x_2 → -2.55em). Only `top + pstrut height` tells raised from
+    // lowered: x_2 → +0.15em (lowered), x^2 → -0.363em (raised).
+    function realScript(base: string, top: string, script: string): HTMLElement {
+        return katex(
+            `<span class="mord"><span class="mord mathnormal">${base}</span>` +
+            '<span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3em;">' +
+            `<span style="top:${top};margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span>` +
+            `<span class="sizing reset-size6 size3 mtight"><span class="mord mtight">${script}</span></span></span>` +
+            '</span><span class="vlist-s">​</span></span></span></span></span>'
+        );
+    }
+
+    it('reconstructs a real KaTeX lone subscript (x_2, top:-2.55em) as a subscript, not a superscript', () => {
+        expect(katexHtmlToLatex(realScript('x', '-2.55em', '2'))).toBe('x_{2}');
+    });
+
+    it('reconstructs a real KaTeX multi-character lone subscript (a_{ij})', () => {
+        expect(katexHtmlToLatex(realScript('a', '-2.55em', '<span class="mord mathnormal mtight">i</span><span class="mord mathnormal mtight">j</span>'))).toBe('a_{ij}');
+    });
+
+    it('still reconstructs a real KaTeX lone superscript (x^2, top:-3.063em) as a superscript', () => {
+        expect(katexHtmlToLatex(realScript('x', '-3.063em', '2'))).toBe('x^{2}');
+    });
+
     it('reconstructs a fraction from the real ChatGPT-rendered HTML shape (\\frac{d}{dx})', () => {
         // Captured live from a real "output: html"-only KaTeX render (no
         // annotation anywhere in the DOM) — the exact bug this module exists
