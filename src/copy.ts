@@ -3,6 +3,7 @@ import { latexToMathMLReport } from './latexToMathML';
 import { latexToAsciiMath } from './latexToAsciiMath';
 import { latexToTypst } from './latexToTypst';
 import { trimLatex } from './trimLatex';
+import { plainTextOf } from './plainText';
 import { buildCopyReport, dispatchCopyReport, WORD_FORMAT_ID } from './copyReport';
 import {
     findRoots, intersectingRoots, extractHit, pairClonedRoots, createHitFinalizer, DEFINITION_ONLY,
@@ -461,7 +462,7 @@ export function processHTMLForWord(
         results.push({ hit, degraded: built.degraded });
     }
 
-    return { html: clone.innerHTML, text: clone.textContent ?? '', replaced, results };
+    return { html: clone.innerHTML, text: plainTextOf(clone), replaced, results };
 }
 
 /**
@@ -635,7 +636,7 @@ export function processHTML(
         results.push({ hit, degraded: out.degraded });
     }
 
-    return { html: clone.innerHTML, text: clone.textContent ?? '', replaced, results };
+    return { html: clone.innerHTML, text: plainTextOf(clone), replaced, results };
 }
 
 /** True if text contains any recognised LaTeX math delimiters. */

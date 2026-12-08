@@ -435,7 +435,9 @@ exports[`copy pipeline regression snapshots > mathjaxNoAnnotation > math_paste_W
 exports[`copy pipeline regression snapshots > partialSelection > math_paste_AsciiMath 1`] = `
 {
   "html": "<html><body>x^2<p>Tail</p></body></html>",
-  "plain": "x^2Tail",
+  "plain": "x^2
+
+Tail",
   "prevented": true,
 }
 `;
@@ -443,7 +445,9 @@ exports[`copy pipeline regression snapshots > partialSelection > math_paste_Asci
 exports[`copy pipeline regression snapshots > partialSelection > math_paste_LaTex 1`] = `
 {
   "html": "<html><body>x^2<p>Tail</p></body></html>",
-  "plain": "x^2Tail",
+  "plain": "x^2
+
+Tail",
   "prevented": true,
 }
 `;
@@ -461,7 +465,9 @@ Tail",
 exports[`copy pipeline regression snapshots > partialSelection > math_paste_MathJax 1`] = `
 {
   "html": "<html><body>\\[x^2\\]<p>Tail</p></body></html>",
-  "plain": "\\[x^2\\]Tail",
+  "plain": "\\[x^2\\]
+
+Tail",
   "prevented": true,
 }
 `;
@@ -469,7 +475,9 @@ exports[`copy pipeline regression snapshots > partialSelection > math_paste_Math
 exports[`copy pipeline regression snapshots > partialSelection > math_paste_MediaWiki 1`] = `
 {
   "html": "<html><body>&lt;math display="block"&gt;x^2&lt;/math&gt;<p>Tail</p></body></html>",
-  "plain": "<math display="block">x^2</math>Tail",
+  "plain": "<math display="block">x^2</math>
+
+Tail",
   "prevented": true,
 }
 `;
@@ -485,7 +493,9 @@ exports[`copy pipeline regression snapshots > partialSelection > math_paste_None
 exports[`copy pipeline regression snapshots > partialSelection > math_paste_Obsidian 1`] = `
 {
   "html": "<html><body>$$x^2$$<p>Tail</p></body></html>",
-  "plain": "$$x^2$$Tail",
+  "plain": "$$x^2$$
+
+Tail",
   "prevented": true,
 }
 `;
@@ -493,7 +503,9 @@ exports[`copy pipeline regression snapshots > partialSelection > math_paste_Obsi
 exports[`copy pipeline regression snapshots > partialSelection > math_paste_Typst 1`] = `
 {
   "html": "<html><body>$ x^2 $<p>Tail</p></body></html>",
-  "plain": "$ x^2 $Tail",
+  "plain": "$ x^2 $
+
+Tail",
   "prevented": true,
 }
 `;
@@ -501,7 +513,9 @@ exports[`copy pipeline regression snapshots > partialSelection > math_paste_Typs
 exports[`copy pipeline regression snapshots > partialSelection > math_paste_Word 1`] = `
 {
   "html": "<html><body><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi></mrow><annotation encoding="application/x-tex">x^2</annotation></semantics></math><p>Tail</p></body></html>",
-  "plain": "xx^2Tail",
+  "plain": "xx^2
+
+Tail",
   "prevented": true,
 }
 `;
@@ -509,7 +523,9 @@ exports[`copy pipeline regression snapshots > partialSelection > math_paste_Word
 exports[`copy pipeline regression snapshots > partialSelectionHtmlOnly > math_paste_AsciiMath 1`] = `
 {
   "html": "<html><body>(d)/(dx)<p>Tail</p></body></html>",
-  "plain": "(d)/(dx)Tail",
+  "plain": "(d)/(dx)
+
+Tail",
   "prevented": true,
 }
 `;
@@ -517,7 +533,9 @@ exports[`copy pipeline regression snapshots > partialSelectionHtmlOnly > math_pa
 exports[`copy pipeline regression snapshots > partialSelectionHtmlOnly > math_paste_LaTex 1`] = `
 {
   "html": "<html><body>\\frac{d}{dx}<p>Tail</p></body></html>",
-  "plain": "\\frac{d}{dx}Tail",
+  "plain": "\\frac{d}{dx}
+
+Tail",
   "prevented": true,
 }
 `;
@@ -535,7 +553,9 @@ Tail",
 exports[`copy pipeline regression snapshots > partialSelectionHtmlOnly > math_paste_MathJax 1`] = `
 {
   "html": "<html><body>\\[\\frac{d}{dx}\\]<p>Tail</p></body></html>",
-  "plain": "\\[\\frac{d}{dx}\\]Tail",
+  "plain": "\\[\\frac{d}{dx}\\]
+
+Tail",
   "prevented": true,
 }
 `;
@@ -543,7 +563,9 @@ exports[`copy pipeline regression snapshots > partialSelectionHtmlOnly > math_pa
 exports[`copy pipeline regression snapshots > partialSelectionHtmlOnly > math_paste_MediaWiki 1`] = `
 {
   "html": "<html><body>&lt;math display="block"&gt;\\frac{d}{dx}&lt;/math&gt;<p>Tail</p></body></html>",
-  "plain": "<math display="block">\\frac{d}{dx}</math>Tail",
+  "plain": "<math display="block">\\frac{d}{dx}</math>
+
+Tail",
   "prevented": true,
 }
 `;
@@ -559,7 +581,9 @@ exports[`copy pipeline regression snapshots > partialSelectionHtmlOnly > math_pa
 exports[`copy pipeline regression snapshots > partialSelectionHtmlOnly > math_paste_Obsidian 1`] = `
 {
   "html": "<html><body>$$\\frac{d}{dx}$$<p>Tail</p></body></html>",
-  "plain": "$$\\frac{d}{dx}$$Tail",
+  "plain": "$$\\frac{d}{dx}$$
+
+Tail",
   "prevented": true,
 }
 `;
@@ -567,7 +591,9 @@ exports[`copy pipeline regression snapshots > partialSelectionHtmlOnly > math_pa
 exports[`copy pipeline regression snapshots > partialSelectionHtmlOnly > math_paste_Typst 1`] = `
 {
   "html": "<html><body>$ frac(d, d x) $<p>Tail</p></body></html>",
-  "plain": "$ frac(d, d x) $Tail",
+  "plain": "$ frac(d, d x) $
+
+Tail",
   "prevented": true,
 }
 `;
@@ -575,7 +601,9 @@ exports[`copy pipeline regression snapshots > partialSelectionHtmlOnly > math_pa
 exports[`copy pipeline regression snapshots > partialSelectionHtmlOnly > math_paste_Word 1`] = `
 {
   "html": "<html><body><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mfrac><mi>d</mi><mi>d</mi><mi>x</mi></mfrac></mrow></math><p>Tail</p></body></html>",
-  "plain": "ddxTail",
+  "plain": "ddx
+
+Tail",
   "prevented": true,
 }
 `;
@@ -583,7 +611,11 @@ exports[`copy pipeline regression snapshots > partialSelectionHtmlOnly > math_pa
 exports[`copy pipeline regression snapshots > proseMixed > math_paste_AsciiMath 1`] = `
 {
   "html": "<html><body><p>Given a^2 we get:</p>a^2+b^2=c^2<p>Done.</p></body></html>",
-  "plain": "Given a^2 we get:a^2+b^2=c^2Done.",
+  "plain": "Given a^2 we get:
+
+a^2+b^2=c^2
+
+Done.",
   "prevented": true,
 }
 `;
@@ -591,7 +623,11 @@ exports[`copy pipeline regression snapshots > proseMixed > math_paste_AsciiMath 
 exports[`copy pipeline regression snapshots > proseMixed > math_paste_LaTex 1`] = `
 {
   "html": "<html><body><p>Given a^2 we get:</p>a^2+b^2=c^2<p>Done.</p></body></html>",
-  "plain": "Given a^2 we get:a^2+b^2=c^2Done.",
+  "plain": "Given a^2 we get:
+
+a^2+b^2=c^2
+
+Done.",
   "prevented": true,
 }
 `;
@@ -611,7 +647,11 @@ Done.",
 exports[`copy pipeline regression snapshots > proseMixed > math_paste_MathJax 1`] = `
 {
   "html": "<html><body><p>Given \\(a^2\\) we get:</p>\\[a^2+b^2=c^2\\]<p>Done.</p></body></html>",
-  "plain": "Given \\(a^2\\) we get:\\[a^2+b^2=c^2\\]Done.",
+  "plain": "Given \\(a^2\\) we get:
+
+\\[a^2+b^2=c^2\\]
+
+Done.",
   "prevented": true,
 }
 `;
@@ -619,7 +659,11 @@ exports[`copy pipeline regression snapshots > proseMixed > math_paste_MathJax 1`
 exports[`copy pipeline regression snapshots > proseMixed > math_paste_MediaWiki 1`] = `
 {
   "html": "<html><body><p>Given &lt;math&gt;a^2&lt;/math&gt; we get:</p>&lt;math display="block"&gt;a^2+b^2=c^2&lt;/math&gt;<p>Done.</p></body></html>",
-  "plain": "Given <math>a^2</math> we get:<math display="block">a^2+b^2=c^2</math>Done.",
+  "plain": "Given <math>a^2</math> we get:
+
+<math display="block">a^2+b^2=c^2</math>
+
+Done.",
   "prevented": true,
 }
 `;
@@ -635,7 +679,11 @@ exports[`copy pipeline regression snapshots > proseMixed > math_paste_None 1`] =
 exports[`copy pipeline regression snapshots > proseMixed > math_paste_Obsidian 1`] = `
 {
   "html": "<html><body><p>Given $a^2$ we get:</p>$$a^2+b^2=c^2$$<p>Done.</p></body></html>",
-  "plain": "Given $a^2$ we get:$$a^2+b^2=c^2$$Done.",
+  "plain": "Given $a^2$ we get:
+
+$$a^2+b^2=c^2$$
+
+Done.",
   "prevented": true,
 }
 `;
@@ -643,7 +691,11 @@ exports[`copy pipeline regression snapshots > proseMixed > math_paste_Obsidian 1
 exports[`copy pipeline regression snapshots > proseMixed > math_paste_Typst 1`] = `
 {
   "html": "<html><body><p>Given $a^2$ we get:</p>$ a^2+b^2=c^2 $<p>Done.</p></body></html>",
-  "plain": "Given $a^2$ we get:$ a^2+b^2=c^2 $Done.",
+  "plain": "Given $a^2$ we get:
+
+$ a^2+b^2=c^2 $
+
+Done.",
   "prevented": true,
 }
 `;
@@ -651,7 +703,11 @@ exports[`copy pipeline regression snapshots > proseMixed > math_paste_Typst 1`] 
 exports[`copy pipeline regression snapshots > proseMixed > math_paste_Word 1`] = `
 {
   "html": "<html><body><p>Given <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi></mrow><annotation encoding="application/x-tex">a^2</annotation></semantics></math> we get:</p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>abc</mi></mrow><annotation encoding="application/x-tex">a^2+b^2=c^2</annotation></semantics></math><p>Done.</p></body></html>",
-  "plain": "Given aa^2 we get:abca^2+b^2=c^2Done.",
+  "plain": "Given aa^2 we get:
+
+abca^2+b^2=c^2
+
+Done.",
   "prevented": true,
 }
 `;
