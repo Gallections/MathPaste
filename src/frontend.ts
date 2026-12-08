@@ -38,43 +38,43 @@ const FORMATS: Record<string, FormatDef> = {
 // to provide.
 
 const LIGHT_TOKENS = `
-    --mp-pill-bg: rgba(255,252,245,0.95);
-    --mp-pill-border: rgba(210,200,185,0.60);
-    --mp-pill-border-hover: rgba(180,165,145,0.80);
-    --mp-pill-shadow: 0 2px 16px rgba(140,110,60,0.12);
-    --mp-pill-shadow-hover: 0 4px 24px rgba(140,110,60,0.18);
-    --mp-text: #504030;
-    --mp-text-strong: #504030;
-    --mp-text-muted: #b0a090;
-    --mp-panel-bg: rgba(255,252,246,0.97);
-    --mp-panel-border: rgba(210,200,185,0.50);
-    --mp-panel-shadow: 0 8px 40px rgba(140,110,60,0.12), inset 0 0 0 1px rgba(255,248,235,0.60);
-    --mp-header-border: rgba(210,200,185,0.30);
-    --mp-close-hover-bg: rgba(80,64,48,0.08);
-    --mp-option-hover-bg: rgba(80,64,48,0.06);
-    --mp-option-active-bg: rgba(80,64,48,0.05);
-    --mp-name-color: rgba(80,64,48,0.85);
-    --mp-amber: #D97706;
+    --mp-pill-bg: rgba(226,223,216,0.96);
+    --mp-pill-border: rgba(30,30,28,0.22);
+    --mp-pill-border-hover: rgba(30,30,28,0.45);
+    --mp-pill-shadow: 0 2px 14px rgba(30,30,28,0.12);
+    --mp-pill-shadow-hover: 0 4px 22px rgba(30,30,28,0.18);
+    --mp-text: #1E1E1C;
+    --mp-text-strong: #1E1E1C;
+    --mp-text-muted: #77746C;
+    --mp-panel-bg: rgba(226,223,216,0.98);
+    --mp-panel-border: rgba(30,30,28,0.18);
+    --mp-panel-shadow: 0 8px 36px rgba(30,30,28,0.16);
+    --mp-header-border: rgba(30,30,28,0.14);
+    --mp-close-hover-bg: rgba(30,30,28,0.08);
+    --mp-option-hover-bg: rgba(30,30,28,0.06);
+    --mp-option-active-bg: rgba(11,103,160,0.10);
+    --mp-name-color: rgba(30,30,28,0.85);
+    --mp-amber: #E2401F;
 `;
 
 const DARK_TOKENS = `
-    --mp-pill-bg: rgba(32,27,22,0.92);
-    --mp-pill-border: rgba(122,106,88,0.45);
-    --mp-pill-border-hover: rgba(150,130,108,0.65);
-    --mp-pill-shadow: 0 2px 16px rgba(0,0,0,0.30);
-    --mp-pill-shadow-hover: 0 4px 24px rgba(0,0,0,0.38);
-    --mp-text: #d8cfc2;
-    --mp-text-strong: #f0e6d8;
-    --mp-text-muted: #8a7a68;
-    --mp-panel-bg: rgba(32,27,22,0.95);
-    --mp-panel-border: rgba(122,106,88,0.40);
-    --mp-panel-shadow: 0 8px 40px rgba(0,0,0,0.35), inset 0 0 0 1px rgba(255,255,255,0.04);
-    --mp-header-border: rgba(122,106,88,0.30);
-    --mp-close-hover-bg: rgba(255,245,230,0.08);
-    --mp-option-hover-bg: rgba(255,245,230,0.06);
-    --mp-option-active-bg: rgba(255,245,230,0.05);
-    --mp-name-color: rgba(216,207,194,0.85);
-    --mp-amber: #FBBF24;
+    --mp-pill-bg: rgba(30,30,28,0.94);
+    --mp-pill-border: rgba(228,225,217,0.20);
+    --mp-pill-border-hover: rgba(228,225,217,0.42);
+    --mp-pill-shadow: 0 2px 16px rgba(0,0,0,0.32);
+    --mp-pill-shadow-hover: 0 4px 24px rgba(0,0,0,0.40);
+    --mp-text: #E4E1D9;
+    --mp-text-strong: #F2EFE8;
+    --mp-text-muted: #8F8B82;
+    --mp-panel-bg: rgba(30,30,28,0.97);
+    --mp-panel-border: rgba(228,225,217,0.16);
+    --mp-panel-shadow: 0 8px 40px rgba(0,0,0,0.40);
+    --mp-header-border: rgba(228,225,217,0.12);
+    --mp-close-hover-bg: rgba(228,225,217,0.08);
+    --mp-option-hover-bg: rgba(228,225,217,0.06);
+    --mp-option-active-bg: rgba(58,143,199,0.16);
+    --mp-name-color: rgba(228,225,217,0.85);
+    --mp-amber: #F0583A;
 `;
 
 const SHADOW_CSS = `
